@@ -70,6 +70,7 @@ func shake() -> void:
 
 func die() -> void:
 	Sfx.play(&"enemy_defeated", 1.0, 0.05)
+	Fx.shake(get_tree(), 1.5, 0.12)
 	died.emit()
 	if death_effect:
 		var fx:= death_effect.instantiate()

@@ -52,6 +52,7 @@ func take_damage(_amount: int = 1) -> bool:
 	set_deferred("collision_mask", 0)
 	ball_released.emit(global_position)
 	Sfx.play(&"chest_open")
+	Fx.shake(get_tree(), 2.0, 0.15)
 
 	# flash white and squash flat like the ball smacked it...
 	sprite.modulate = Color(flash_strength, flash_strength, flash_strength)
