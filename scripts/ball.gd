@@ -30,6 +30,8 @@ signal fired
 
 ## how far in front of the ball's centre the arrow sits, in px
 @export var arrow_distance: float = 11.0
+## how wide the aim arrow is, side to side (1 = the art's full width)
+@export var arrow_width: float = 0.55
 
 ## how much bigger the ball's sprite swells when it gets a chest upgrade, and
 ## how long it takes to settle back (s)
@@ -97,6 +99,7 @@ func _ready() -> void:
 	# lets the death zone tell whether this was the last ball in play
 	add_to_group("balls")
 	_setup_trail()
+	_arrow.scale.y = arrow_width
 	_start_position = global_position
 	launch()
 
