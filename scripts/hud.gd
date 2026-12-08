@@ -54,6 +54,9 @@ func _on_lives_changed(lives: int) -> void:
 func _on_upgrades_changed() -> void:
 	var lines: PackedStringArray = []
 	for id: String in RunState.taken:
+		# lucky charm has its own clover row above the list
+		if id == "lucky_charm":
+			continue
 		var count: int = RunState.taken[id]
 		var upgrade_name: String = RunState.get_upgrade(id).get("name", id)
 		lines.append(upgrade_name if count == 1 else "%s x%d" % [upgrade_name, count])
@@ -112,7 +115,7 @@ func _on_saves_changed(saves_left: int) -> void:
 	_upgrades_label.position.y = UPGRADES_Y_WITH_LUCK if has_luck else UPGRADES_Y
 	if not has_luck:
 		return
-	_luck_label.text = "x%d" % saves_left
+	_luck_label.text = "x%d lucky charm" % saves_left
 	if saves_left > 0:
 		_pop(_luck, Color(1.4, 1.6, 1.2))
 	else:
