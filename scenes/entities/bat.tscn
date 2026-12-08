@@ -1,0 +1,21 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" uid="uid://coq3or72pjtm1" path="res://scenes/entities/enemy.tscn" id="1_enemy"]
+[ext_resource type="Texture2D" uid="uid://crylvfh1u4ayo" path="res://assets/sprites/spritesheet_base.png" id="2_sheet"]
+[ext_resource type="Script" path="res://scripts/bat.gd" id="3_bat"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_bat"]
+radius = 6.0
+
+[node name="Bat" instance=ExtResource("1_enemy")]
+script = ExtResource("3_bat")
+max_health = 1
+
+[node name="Sprite2D" parent="." index="0"]
+self_modulate = Color(0.8, 0.45, 1, 1)
+scale = Vector2(1.3, 0.9)
+frame = 2
+texture = ExtResource("2_sheet")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." index="1"]
+shape = SubResource("CircleShape2D_bat")
