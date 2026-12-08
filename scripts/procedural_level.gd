@@ -52,6 +52,9 @@ void fragment() {
 ## flying enemy that joins the mix from bat_from_level on
 @export var bat_scene: PackedScene = preload("res://scenes/entities/bat.tscn")
 @export var bat_from_level: int = 3
+## shelled bug that scuttles side to side, from scuttlebug_from_level on
+@export var scuttlebug_scene: PackedScene = preload("res://scenes/entities/scuttlebug.tscn")
+@export var scuttlebug_from_level: int = 2
 
 ## chest that turns up during the room; breaking it lets out another ball
 @export var chest_scene: PackedScene
@@ -421,6 +424,8 @@ func _spawn_enemies() -> void:
 		var pool := enemy_scenes.duplicate()
 		if bat_scene and LevelManager.level_number >= bat_from_level:
 			pool.append(bat_scene)
+		if scuttlebug_scene and LevelManager.level_number >= scuttlebug_from_level:
+			pool.append(scuttlebug_scene)
 		var scene: PackedScene = pool[_rng.randi_range(0, pool.size() - 1)]
 		var enemy := scene.instantiate()
 		# past the first boss every enemy takes one more hit
@@ -513,18 +518,27 @@ func _release_ball(pos: Vector2) -> Ball:
 	return new_ball
 
 
-## Twin ball upgrade: one extra ball per stack shoots into the room from in
-## front of the paddle shortly after the level starts. Like chest balls, it
+## Twin ball upgrade: one extra ball per stack fires off alongside the first
+## ball once you've aimed and shot it. Like chest balls, it
 ## just vanishes if it's lost while another ball is still in play
 func _spawn_twin_balls() -> void:
 	if RunState.extra_balls <= 0 or ball_scene == null:
 		return
-	# false: the timer stops while the game is paused, so it waits out the intro
-	await get_tree().create_timer(0.6, false).timeout
+	# wait until the first ball has been aimed and fired, so the paddle is free
+	# to move by the time the twins come back
+	await ball.fired
+	_launch_twins(ball)
+
+
+## sends the twin balls off from where the first ball was fired, fanned out
+## either side of its shot
+func _launch_twins(first: Ball) -> void:
 	for i in RunState.extra_balls:
-		var new_ball := _release_ball(_ball_start)
-		# fire it into the room, fanned out a bit, rather than any old way
-		new_ball.velocity = _ball_direction.rotated(randf_range(-0.6, 0.6)) * new_ball.speed
+		var new_ball := _release_ball(first.global_position)
+		var side := 1.0 if i % 2 == 0 else -1.0
+		@warning_ignore("integer_division")
+		var angle := side * (0.35 + 0.2 * (i / 2))
+		new_ball.velocity = first.velocity.normalized().rotated(angle) * new_ball.speed
 
 
 ## Pops some text up at a spot in the room (global). It floats up and fades,

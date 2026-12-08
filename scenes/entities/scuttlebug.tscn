@@ -1,0 +1,22 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" uid="uid://coq3or72pjtm1" path="res://scenes/entities/enemy.tscn" id="1_enemy"]
+[ext_resource type="Texture2D" path="res://assets/sprites/scuttlebug-Sheet.png" id="2_sheet"]
+[ext_resource type="Script" path="res://scripts/scuttlebug.gd" id="3_bug"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_bug"]
+size = Vector2(14, 12)
+
+[node name="Scuttlebug" instance=ExtResource("1_enemy")]
+script = ExtResource("3_bug")
+max_health = 2
+
+[node name="Sprite2D" parent="." index="0"]
+texture = ExtResource("2_sheet")
+hframes = 4
+vframes = 1
+frame = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." index="1"]
+position = Vector2(0, 1)
+shape = SubResource("RectangleShape2D_bug")
