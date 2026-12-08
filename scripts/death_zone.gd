@@ -25,6 +25,7 @@ func _on_body_entered(body: Node2D) -> void:
 	if RunState.use_save():
 		Sfx.play(&"chest_open", 1.3)
 		Fx.burst(get_parent(), body.global_position, Color(1.0, 0.85, 0.4), 14)
+		Fx.sparkle_ring(get_parent(), body.global_position, 5, 14.0)
 		Fx.shake(get_tree(), 2.0, 0.2)
 		body.respawn()
 		body.flash_upgrade()

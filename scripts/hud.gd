@@ -12,6 +12,9 @@ extends CanvasLayer
 # built in code so hud.tscn doesn't need editing
 var _level_label := Label.new()
 var _upgrades_label := Label.new()
+# lucky charm: a clover and how many free misses are left this level
+var _luck := HBoxContainer.new()
+var _luck_label := Label.new()
 # last lives count shown, so a change can flash red (lost) or green (gained)
 var _shown_lives := -1
 
@@ -30,11 +33,14 @@ func _ready() -> void:
 	_upgrades_label.position = Vector2(6, 20)
 	add_child(_upgrades_label)
 
+	_build_luck()
 	RunState.lives_changed.connect(_on_lives_changed)
+	RunState.saves_changed.connect(_on_saves_changed)
 	RunState.upgrades_changed.connect(_on_upgrades_changed)
 	LevelManager.level_changed.connect(_on_level_changed)
 	#draw once now, since RunState already emitted before we were listening
 	_on_lives_changed(RunState.lives)
+	_on_saves_changed(RunState.saves_left)
 	_on_upgrades_changed()
 	_on_level_changed(LevelManager.level_number, false)
 
@@ -74,3 +80,40 @@ func _pop(node: Control, flash: Color) -> void:
 	tween.tween_property(node, "scale", Vector2.ONE, 0.3) \
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tween.tween_property(node, "modulate", Color.WHITE, 0.4)
+
+
+const SHEET_2 := preload("res://assets/sprites/spritesheet_base2.png")
+## where Alissa's clover icon sits in spritesheet_base2.png
+const CLOVER_REGION := Rect2(48, 16, 16, 16)
+# px the upgrade list sits below the top, with and without the clover row above it
+const UPGRADES_Y := 20.0
+const UPGRADES_Y_WITH_LUCK := 38.0
+
+
+func _build_luck() -> void:
+	var clover := TextureRect.new()
+	var icon := AtlasTexture.new()
+	icon.atlas = SHEET_2
+	icon.region = CLOVER_REGION
+	clover.texture = icon
+	clover.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	_luck.add_child(clover)
+	_luck_label.add_theme_font_size_override("font_size", 16)
+	_luck.add_child(_luck_label)
+	_luck.position = Vector2(2, 18)
+	add_child(_luck)
+
+
+## shows the clover only once lucky charm has been taken. dims it when this
+## level's free misses are used up, and pops it when one is spent
+func _on_saves_changed(saves_left: int) -> void:
+	var has_luck := RunState.free_saves > 0
+	_luck.visible = has_luck
+	_upgrades_label.position.y = UPGRADES_Y_WITH_LUCK if has_luck else UPGRADES_Y
+	if not has_luck:
+		return
+	_luck_label.text = "x%d" % saves_left
+	if saves_left > 0:
+		_pop(_luck, Color(1.4, 1.6, 1.2))
+	else:
+		_luck.modulate = Color(1, 1, 1, 0.4)

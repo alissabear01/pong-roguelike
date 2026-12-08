@@ -8,6 +8,9 @@ signal lives_changed(lives: int)
 ## fires whenever an upgrade is taken, so the HUD can redraw its list
 signal upgrades_changed
 
+## fires when the lucky charm saves left this level change, for the HUD clover
+signal saves_changed(saves_left: int)
+
 const STARTING_LIVES: int = 3
 
 ## every upgrade the picker can offer (it shows 3 of these at random).
@@ -30,6 +33,8 @@ const SPECIAL_BALLS: Array[Dictionary] = [
 	{"id": "fire_ball", "name": "Fire ball", "desc": "Burns through\nenemies"},
 	{"id": "split_ball", "name": "Split ball", "desc": "Splits in two\non a kill"},
 	{"id": "homing_ball", "name": "Homing ball", "desc": "Curves toward\nenemies"},
+	{"id": "poison_ball", "name": "Poison ball", "desc": "Poisons enemies\nfor 2 more damage"},
+	{"id": "freeze_ball", "name": "Freeze ball", "desc": "Freezes enemies,\nfrozen take +1"},
 ]
 
 ## pairs of upgrades that cancel each other out, so the picker never offers both at once
@@ -78,17 +83,20 @@ func reset_run() -> void:
 	taken = {}
 	enemies_defeated = 0
 	lives_changed.emit(lives)
+	saves_changed.emit(saves_left)
 	upgrades_changed.emit()
 
 ## called by every level as it starts, to refill the per-level lucky charm saves
 func start_level() -> void:
 	saves_left = free_saves
+	saves_changed.emit(saves_left)
 
 ## uses up a lucky charm save if there is one. true means the ball is saved
 func use_save() -> bool:
 	if saves_left <= 0:
 		return false
 	saves_left -= 1
+	saves_changed.emit(saves_left)
 	return true
 
 ## takes a life away. returns true if that was the last one
@@ -127,7 +135,10 @@ func apply_upgrade(id: String) -> void:
 			extra_balls += 1
 		"lucky_charm":
 			free_saves += 1
-		"fire_ball", "split_ball", "homing_ball":
+			# usable straight away in the level that's coming up
+			saves_left += 1
+			saves_changed.emit(saves_left)
+		"fire_ball", "split_ball", "homing_ball", "poison_ball", "freeze_ball":
 			specials.append(id)
 		"extra_life":
 			lives += 1

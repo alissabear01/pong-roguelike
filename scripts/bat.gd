@@ -11,12 +11,24 @@ extends "res://scripts/enemy.gd"
 ## px it bobs up and down, and bobs per second
 @export var bob_height: float = 2.0
 @export var bob_speed: float = 3.0
+## wing flaps per second (frames of bat-Sheet.png shown per second)
+@export var flap_fps: float = 10.0
+
+const SHEET := preload("res://assets/sprites/bat-Sheet.png")
+const FRAMES := 6
 
 var _clock := 0.0
 
 
 func _ready() -> void:
 	super._ready()
+	# Alissa's bat art, in place of the old purple placeholder
+	sprite.texture = SHEET
+	sprite.hframes = FRAMES
+	sprite.vframes = 1
+	sprite.frame = 0
+	sprite.self_modulate = Color.WHITE
+	sprite.scale = Vector2.ONE
 	_clock = randf() * TAU
 	if move_bounds.has_area():
 		_swoop.call_deferred()
@@ -26,6 +38,7 @@ func _process(delta: float) -> void:
 	# the bob is only on the sprite, so the hitbox follows the real path
 	_clock += delta
 	sprite.position.y = roundf(sin(_clock * bob_speed * TAU / 2.0) * bob_height)
+	sprite.frame = int(_clock * flap_fps) % FRAMES
 
 
 func _swoop() -> void:

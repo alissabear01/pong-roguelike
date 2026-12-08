@@ -46,12 +46,20 @@ func _body_rect() -> Rect2:
 ## called by ball when it collides with this enemy. returns true if that hit
 ## killed it, so the ball flies on through instead of bouncing
 func take_damage(amount: int = 1) -> bool:
+	# freeze ball: a frozen enemy takes an extra point of damage
+	if frozen:
+		amount += 1
 	health -= amount
 	if health <= 0:
 		die()
 		return true
 	Sfx.play(&"enemy_hurt", 1.0, 0.05)
-	shake()
+	if frozen:
+		# shatters the ice instead of a shake (a frozen enemy can't move to shake)
+		_thaw()
+		Fx.burst(get_parent(), global_position, ICE_COLOR, 14, 70.0, _sprite_half_size())
+	else:
+		shake()
 	return false
 	
 func shake() -> void:
@@ -79,3 +87,186 @@ func die() -> void:
 		fx.global_position= global_position
 	# queue_free() removes the node safely at the end of the frame
 	queue_free()
+
+
+# ---- special ball effects: freeze ball and poison ball ----
+
+## freeze ball: how long a frozen enemy stays frozen (s)
+const FREEZE_TIME := 3.0
+## poison ball: how many extra points of damage the poison does, and the gap
+## between them (s)
+const POISON_TICKS := 2
+const POISON_GAP := 1.2
+const ICE_COLOR := Color(0.6, 0.9, 1.0)
+const POISON_COLOR := Color(0.55, 1.0, 0.45)
+const FROZEN_TINT := Color(0.65, 0.9, 1.4)
+const POISONED_TINT := Color(0.7, 1.25, 0.6)
+## the icicle that hangs off a frozen enemy, from spritesheet_base2.png
+const SHEET_2 := preload("res://assets/sprites/spritesheet_base2.png")
+const ICICLE_FRAME := 3
+# px from the icicle cell's centre down to the top of the icicle art
+const ICICLE_TOP_OFFSET := 3.0
+## most icicles on one enemy, and the fewest px apart (side to side) they hang
+const ICICLES := 3
+const ICICLE_GAP := 4.0
+
+## true while freeze ball has this enemy frozen
+var frozen := false
+
+var _poison_left := 0
+var _icicles: Array[Sprite2D] = []
+# the bottom edges of each sprite frame, worked out once per frame and shared
+static var _edge_cache := {}
+# counts freezes, so an old thaw timer doesn't end a newer freeze early
+var _freeze_count := 0
+# the sprite's own tint before any status tinted it
+var _rest_tint := Color.WHITE
+var _rest_tint_saved := false
+
+
+## Stops the enemy dead for FREEZE_TIME: it stops moving, turns icy and gets an
+## few icicles. Hitting it again shatters the ice for an extra point of damage
+func freeze() -> void:
+	if health <= 0 or not is_inside_tree():
+		return
+	_save_rest_tint()
+	_freeze_count += 1
+	get_tree().create_timer(FREEZE_TIME, false).timeout.connect(_thaw_if.bind(_freeze_count))
+	if frozen:
+		return
+	frozen = true
+	# switching processing off stops all its moving and animating. keep the
+	# body solid while it's off, or the ball would pass straight through
+	disable_mode = CollisionObject2D.DISABLE_MODE_KEEP_ACTIVE
+	process_mode = Node.PROCESS_MODE_DISABLED
+	_hang_icicles()
+	_update_tint()
+	Fx.burst(get_parent(), global_position, ICE_COLOR, 10, 50.0, _sprite_half_size())
+
+
+# a few icicles hanging off different bottom edges of the sprite, as it looks
+# right now (arms, feet, wings...), each with its top tucked into the edge
+func _hang_icicles() -> void:
+	var spots := _sprite_bottom_edges()
+	spots.shuffle()
+	var chosen: Array[Vector2] = []
+	for spot in spots:
+		if chosen.size() >= ICICLES:
+			break
+		var crowded := false
+		for other in chosen:
+			if absf(other.x - spot.x) < ICICLE_GAP:
+				crowded = true
+		if not crowded:
+			chosen.append(spot)
+	for spot in chosen:
+		var icicle := Sprite2D.new()
+		icicle.texture = SHEET_2
+		icicle.hframes = 4
+		icicle.vframes = 4
+		icicle.frame = ICICLE_FRAME
+		icicle.position = spot + Vector2(0, ICICLE_TOP_OFFSET - 1.0)
+		add_child(icicle)
+		_icicles.append(icicle)
+
+
+# the part of the sprite sheet the sprite is showing right now
+func _sprite_region() -> Rect2:
+	if sprite.region_enabled:
+		return sprite.region_rect
+	var size := sprite.texture.get_size() / Vector2(sprite.hframes, sprite.vframes)
+	@warning_ignore("integer_division")
+	var cell := Vector2(sprite.frame % sprite.hframes, sprite.frame / sprite.hframes)
+	return Rect2(cell * size, size)
+
+
+# half the sprite's size on screen, a little trimmed, for spreading bursts over the body
+func _sprite_half_size() -> Vector2:
+	return _sprite_region().size * sprite.scale.abs() * 0.35
+
+
+# spots (relative to the enemy) under every bottom edge of the sprite: each
+# solid pixel with a clear one, or nothing, underneath it
+func _sprite_bottom_edges() -> Array[Vector2]:
+	var region := _sprite_region()
+	var key := "%s:%s" % [sprite.texture.resource_path, region]
+	if not _edge_cache.has(key):
+		var edges: Array[Vector2] = []
+		var image := sprite.texture.get_image()
+		if image:
+			var w := int(region.size.x)
+			var h := int(region.size.y)
+			for y in h:
+				for x in w:
+					var pixel := Vector2i(region.position) + Vector2i(x, y)
+					if image.get_pixelv(pixel).a < 0.5:
+						continue
+					if y + 1 >= h or image.get_pixelv(pixel + Vector2i.DOWN).a < 0.5:
+						edges.append(Vector2(x + 0.5, y + 1))
+		_edge_cache[key] = edges
+	var spots: Array[Vector2] = []
+	for edge: Vector2 in _edge_cache[key]:
+		var local := edge + sprite.offset
+		if sprite.centered:
+			local -= region.size / 2
+		if sprite.flip_h:
+			local.x = -local.x
+		spots.append(sprite.position + local * sprite.scale)
+	return spots
+
+
+## Poisons the enemy: it takes POISON_TICKS more points of damage, one every
+## POISON_GAP s. Poisoning it again starts the count over
+func poison() -> void:
+	if health <= 0 or not is_inside_tree():
+		return
+	_save_rest_tint()
+	var fresh := _poison_left <= 0
+	_poison_left = POISON_TICKS
+	_update_tint()
+	if fresh:
+		get_tree().create_timer(POISON_GAP, false).timeout.connect(_poison_tick)
+
+
+func _poison_tick() -> void:
+	if health <= 0 or _poison_left <= 0:
+		return
+	_poison_left -= 1
+	Fx.burst(get_parent(), global_position, POISON_COLOR, 8, 40.0, _sprite_half_size())
+	if take_damage(1):
+		return
+	_update_tint()
+	if _poison_left > 0:
+		get_tree().create_timer(POISON_GAP, false).timeout.connect(_poison_tick)
+
+
+func _thaw_if(count: int) -> void:
+	if count == _freeze_count:
+		_thaw()
+
+
+func _thaw() -> void:
+	if not frozen:
+		return
+	frozen = false
+	process_mode = Node.PROCESS_MODE_INHERIT
+	for icicle in _icicles:
+		icicle.queue_free()
+	_icicles.clear()
+	_update_tint()
+
+
+func _save_rest_tint() -> void:
+	if not _rest_tint_saved:
+		_rest_tint = sprite.self_modulate
+		_rest_tint_saved = true
+
+
+# icy blue while frozen, green while poisoned, its own colours otherwise
+func _update_tint() -> void:
+	if frozen:
+		sprite.self_modulate = FROZEN_TINT
+	elif _poison_left > 0:
+		sprite.self_modulate = POISONED_TINT
+	else:
+		sprite.self_modulate = _rest_tint

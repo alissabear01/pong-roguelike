@@ -4,6 +4,9 @@ extends CharacterBody2D
 ## The ball, moves at a constant speed & reflects off any surface it hits
 ## uses CharacterBody2D rather than RigidBody2D so we control the exact velocity vector
 
+## fires when the ball leaves the paddle after being aimed, so twin balls can go with it
+signal fired
+
 ## ball speed in pixels per s, can tweak in inspector
 @export var speed: float = 300.0
 
@@ -169,6 +172,7 @@ func _fire() -> void:
 		paddle.frozen = false
 	# higher beep: go!
 	Sfx.play(&"aim_beep", 1.6)
+	fired.emit()
 
 ## puts the ball back at its start and relaunches it (with the aim arrow first)
 func respawn() -> void:
@@ -264,6 +268,8 @@ func _hit(collision: KinematicCollision2D) -> bool:
 			if was_enemy and RunState.has_special("split_ball"):
 				_split.call_deferred()
 			return true
+		if was_enemy:
+			_apply_status(collider)
 		# fire ball burns straight through enemies that survive the hit too
 		if RunState.has_special("fire_ball"):
 			_pass_through(collider)
@@ -458,9 +464,17 @@ const SPECIAL_TINTS := {
 	"fire_ball": Color(1.0, 0.55, 0.3),
 	"split_ball": Color(0.55, 0.9, 1.0),
 	"homing_ball": Color(0.85, 0.6, 1.0),
+	"poison_ball": Color(0.55, 1.0, 0.45),
+	"freeze_ball": Color(0.6, 0.95, 1.0),
 }
-## the fire ball's cell in spritesheet_base.png
-const FIRE_BALL_FRAME := 14
+## special balls with their own sprite: which sheet and which 16x16 cell of it.
+## the sprite brings its own colours, so it isn't tinted (the trail still is)
+const SPECIAL_ART := {
+	"fire_ball": [preload("res://assets/sprites/spritesheet_base.png"), 14],
+	"homing_ball": [preload("res://assets/sprites/spritesheet_base2.png"), 0],
+	"poison_ball": [preload("res://assets/sprites/spritesheet_base2.png"), 1],
+	"freeze_ball": [preload("res://assets/sprites/spritesheet_base2.png"), 2],
+}
 ## most balls split ball can make, so the screen doesn't flood
 const MAX_SPLIT_BALLS := 5
 ## homing: how fast it turns toward an enemy (degrees per s), and how far off
@@ -478,12 +492,22 @@ func _apply_special_tint() -> void:
 	for id: String in RunState.specials:
 		_tint = SPECIAL_TINTS.get(id, _tint)
 	_trail_tint = _tint
-	# fire ball has its own flaming sprite, so it keeps its colours untinted
-	if RunState.has_special("fire_ball"):
-		$Sprite2D.frame = FIRE_BALL_FRAME
-		if _tint == SPECIAL_TINTS.fire_ball:
+	# the last special picked that has its own sprite shows that sprite, untinted
+	var sprite: Sprite2D = $Sprite2D
+	for id: String in RunState.specials:
+		if SPECIAL_ART.has(id):
+			sprite.texture = SPECIAL_ART[id][0]
+			sprite.frame = SPECIAL_ART[id][1]
 			_tint = Color.WHITE
-	$Sprite2D.modulate = _tint
+	sprite.modulate = _tint
+
+
+# freeze ball and poison ball: put their effect on an enemy the ball just hit
+func _apply_status(enemy: Node) -> void:
+	if RunState.has_special("freeze_ball") and enemy.has_method("freeze"):
+		enemy.freeze()
+	if RunState.has_special("poison_ball") and enemy.has_method("poison"):
+		enemy.poison()
 
 
 # fire ball: ignore this enemy for a moment so the ball carries on through it,

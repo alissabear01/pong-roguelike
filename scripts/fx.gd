@@ -30,8 +30,13 @@ static func shake(tree: SceneTree, strength: float = 3.0, time: float = 0.25) ->
 
 ## A quick burst of square bits flying out from pos (global), tinted color,
 ## falling a little and fading. Lives on parent so it outlasts whatever made it
-static func burst(parent: Node, pos: Vector2, color: Color, amount: int = 10, speed: float = 70.0) -> void:
+## spread (px, half width and half height) makes the bits start anywhere in a
+## box that size round pos instead of all from the one point
+static func burst(parent: Node, pos: Vector2, color: Color, amount: int = 10, speed: float = 70.0, spread := Vector2.ZERO) -> void:
 	var bits := CPUParticles2D.new()
+	if spread != Vector2.ZERO:
+		bits.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+		bits.emission_rect_extents = spread
 	bits.one_shot = true
 	bits.explosiveness = 1.0
 	bits.amount = amount
@@ -53,3 +58,33 @@ static func burst(parent: Node, pos: Vector2, color: Color, amount: int = 10, sp
 	bits.global_position = pos
 	bits.emitting = true
 	bits.finished.connect(bits.queue_free)
+
+
+## Alissa's sparkle sheets: 5 frames of 9x9 px
+const SPARKLE_GLINT := preload("res://assets/sprites/sparkle1-Sheet.png")
+const SPARKLE_BURST := preload("res://assets/sprites/sparkle2-Sheet.png")
+const SPARKLE_FRAMES := 5
+
+## Plays a sparkle sheet once at pos (global) and removes it. sheet is
+## SPARKLE_GLINT or SPARKLE_BURST, fps how fast it plays
+static func sparkle(parent: Node, pos: Vector2, sheet: Texture2D = SPARKLE_BURST, fps: float = 14.0) -> void:
+	var sprite := Sprite2D.new()
+	sprite.texture = sheet
+	sprite.hframes = SPARKLE_FRAMES
+	sprite.z_index = 6
+	parent.add_child(sprite)
+	sprite.global_position = pos
+	var tween := sprite.create_tween()
+	tween.tween_property(sprite, "frame", SPARKLE_FRAMES - 1, SPARKLE_FRAMES / fps).from(0)
+	tween.tween_callback(sprite.queue_free)
+
+
+## A few sparkles going off around pos (global), each a little later than the
+## last, within radius px
+static func sparkle_ring(parent: Node, pos: Vector2, count: int = 4, radius: float = 12.0) -> void:
+	for i in count:
+		var spot := pos + Vector2.RIGHT.rotated(randf() * TAU) * randf_range(radius * 0.4, radius)
+		var timer := parent.get_tree().create_timer(i * 0.07, false)
+		timer.timeout.connect(func() -> void:
+			if is_instance_valid(parent):
+				sparkle(parent, spot))

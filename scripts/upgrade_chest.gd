@@ -38,6 +38,7 @@ func _ready() -> void:
 	tween.tween_property(sprite, "modulate:a", 1.0, fade_in_time)
 	tween.tween_property(sprite, "scale", Vector2.ONE, fade_in_time) \
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_glint()
 
 
 ## called by the ball. always breaks the chest, so returns true and the ball
@@ -72,9 +73,19 @@ func take_damage(_amount: int = 1) -> bool:
 
 # the effects go on the level, not the chest, so they outlive it
 func _burst() -> void:
+	Fx.sparkle_ring(get_parent(), global_position, 6, 16.0)
 	for effect: PackedScene in [break_effect, sparkle_effect]:
 		if effect == null:
 			continue
 		var fx: Node2D = effect.instantiate()
 		get_parent().add_child(fx)
 		fx.global_position = global_position
+
+
+# a little glint somewhere on the chest every so often, so it looks worth hitting
+func _glint() -> void:
+	if not is_inside_tree() or opened:
+		return
+	Fx.sparkle(self, global_position + Vector2(randf_range(-6, 6), randf_range(-6, 4)), Fx.SPARKLE_GLINT, 12.0)
+	# a timer connection, not an await, so it just stops when the chest is freed
+	get_tree().create_timer(randf_range(0.5, 1.2), false).timeout.connect(_glint)

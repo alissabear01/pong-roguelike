@@ -28,6 +28,10 @@ const WALL_ATLAS := Vector2i(0, 0)
 @onready var walls: TileMapLayer = $Walls
 @onready var ball: Ball = $Ball
 @onready var player: Player = $Player
+const BOSS_PADDLE := preload("res://assets/sprites/spritesheet_base2.png")
+## where the boss paddle sits in that sheet
+const BOSS_PADDLE_REGION := Rect2(3, 22, 42, 6)
+
 @onready var boss: Node2D = $Boss
 @onready var death_zone: Area2D = $DeathZone
 @onready var goal: Area2D = $BossGoal
@@ -53,6 +57,7 @@ func _ready() -> void:
 	var outs: Array[Vector2] = [Vector2.DOWN]
 	player.set_track(PackedVector2Array([
 		Vector2(_court.position.x, bottom_y), Vector2(_court.end.x, bottom_y)]), outs, 0)
+	_dress_boss()
 	boss.position = Vector2(_court.get_center().x, top_y)
 	boss.set_lane(_court.position.x, _court.end.x)
 	# every boss after the first has more health and moves faster
@@ -173,20 +178,23 @@ func _on_chest_broken(pos: Vector2) -> void:
 		new_ball.flash_upgrade()
 	_chest_timer.start(chest_interval)
 
-## Twin ball upgrade: one extra ball per stack shoots up the court shortly
-## after the fight starts
+## Twin ball upgrade: one extra ball per stack fires up the court alongside
+## the first ball, once you've aimed and shot it
 func _spawn_twin_balls() -> void:
 	if RunState.extra_balls <= 0 or ball_scene == null:
 		return
-	# false: the timer stops while the game is paused, so it waits out the intro
-	await get_tree().create_timer(0.6, false).timeout
+	# wait for the first shot, so the paddle is free to move when they come back
+	await ball.fired
 	for i in RunState.extra_balls:
 		var new_ball: Ball = ball_scene.instantiate()
 		add_child(new_ball)
 		new_ball.paddle = player
 		new_ball.set_respawn(_ball_start, Vector2.UP)
-		new_ball.release(_ball_start)
-		new_ball.velocity = Vector2.UP.rotated(randf_range(-0.6, 0.6)) * new_ball.speed
+		new_ball.release(ball.global_position)
+		var side := 1.0 if i % 2 == 0 else -1.0
+		@warning_ignore("integer_division")
+		var angle := side * (0.35 + 0.2 * (i / 2))
+		new_ball.velocity = ball.velocity.normalized().rotated(angle) * new_ball.speed
 		new_ball.flash_upgrade()
 
 
@@ -210,3 +218,15 @@ func _popup(text: String, at: Vector2) -> void:
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tween.tween_property(label, "modulate:a", 0.0, 0.55).set_delay(1.05)
 	tween.chain().tween_callback(label.queue_free)
+
+
+## Alissa's red boss paddle (spritesheet_base2.png) in place of the recoloured
+## player paddle, stretched to the boss's hitbox width
+func _dress_boss() -> void:
+	var sprite: Sprite2D = boss.get_node("Sprite2D")
+	sprite.texture = BOSS_PADDLE
+	sprite.region_enabled = true
+	sprite.region_rect = BOSS_PADDLE_REGION
+	sprite.self_modulate = Color.WHITE
+	var hitbox: RectangleShape2D = boss.get_node("CollisionShape2D").shape
+	sprite.scale = Vector2(hitbox.size.x / BOSS_PADDLE_REGION.size.x, 1.0)
