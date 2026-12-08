@@ -52,6 +52,7 @@ func _ready() -> void:
 	var width_mult := RunState.paddle_width_mult * base_width
 	collision.shape.size.x *= width_mult
 	sprite.scale.x = width_mult
+	speed *= RunState.paddle_speed_mult
 	half_width = collision.shape.size.x / 2
 
 

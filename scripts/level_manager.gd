@@ -11,7 +11,13 @@ const BOSS_SCENE := "res://scenes/levels/boss_level.tscn"
 ## every this-many-th level is a boss fight (5, 10, 15...)
 const BOSS_EVERY := 5
 
+## beating the boss on this level wins the run
+const WIN_LEVEL := 10
+
 const MAIN_MENU: String = "res://scenes/ui/main_menu.tscn"
+
+## fires whenever the level number changes or a boss fight starts, so the HUD can redraw
+signal level_changed(level: int, is_boss: bool)
 
 ## 1 on the first level, +1 per clear. the generator reads it to scale enemy count
 var level_number: int = 1
@@ -42,16 +48,29 @@ func level_cleared(banner: String = "Level clear") -> void:
 	await Transition.show_banner(banner)
 	await Transition.fade_out()
 
-	# pick an upgrade on the black screen, before the next level loads
-	var id: String = await UpgradePicker.choose()
+	if _in_boss and level_number >= WIN_LEVEL:
+		await _win()
+		return
+
+	# pick an upgrade on the black screen, before the next level loads. beating
+	# a boss earns a special ball instead
+	var id: String
+	if _in_boss:
+		id = await UpgradePicker.choose(RunState.SPECIAL_BALLS, "Choose a special ball")
+	else:
+		id = await UpgradePicker.choose()
 	RunState.apply_upgrade(id)
 
 	level_number += 1
 	# the level we're heading into is a boss one on 5, 10, 15...
 	var boss_next := level_number % BOSS_EVERY == 0 and not _in_boss
 	_in_boss = boss_next
+	level_changed.emit(level_number, boss_next)
 	if boss_next:
-		await _swap_scene(BOSS_SCENE, "Boss level")
+		await _swap_scene(BOSS_SCENE, "Final boss" if level_number >= WIN_LEVEL else "Boss level")
+	elif level_number > 1 and LevelTheme.zone_index(level_number) != LevelTheme.zone_index(level_number - 1):
+		# first level of a new zone: say where we are
+		await _swap_scene(LEVEL_SCENE, LevelTheme.zone_for(level_number).name)
 	else:
 		await _swap_scene(LEVEL_SCENE)
 
@@ -65,6 +84,7 @@ func go_to_boss() -> void:
 		return
 	_changing = true
 	_in_boss = true
+	level_changed.emit(level_number, true)
 	get_tree().paused = true
 	await _swap_scene(BOSS_SCENE, "Boss level")
 
@@ -78,6 +98,7 @@ func start_run() -> void:
 	RunState.reset_run()
 	level_number = 1
 	_in_boss = false
+	level_changed.emit(level_number, false)
 	await _swap_scene(LEVEL_SCENE)
 
 
@@ -88,9 +109,19 @@ func game_over() -> void:
 	_changing = true
 
 	get_tree().paused = true
-	await Transition.show_banner("Game over")
+	var reached := "Boss fight on level %d" % level_number if _in_boss else "Made it to level %d" % level_number
+	await Transition.show_banner("Game over", "%s, %d enemies defeated" % [reached, RunState.enemies_defeated], 1.6)
 	_in_boss = false
 	# roguelike rules: back to the title, the next Play starts a brand new run
+	await _swap_scene(MAIN_MENU)
+
+
+## The last boss is down: show the run summary on the black screen, then
+## back to the title
+func _win() -> void:
+	await Transition.show_banner("You win!",
+		"%d levels cleared, %d enemies defeated" % [level_number, RunState.enemies_defeated], 2.5)
+	_in_boss = false
 	await _swap_scene(MAIN_MENU)
 
 

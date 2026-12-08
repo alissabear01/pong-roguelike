@@ -90,8 +90,10 @@ func _ready() -> void:
 	speed *= RunState.ball_speed_mult
 	scale *= RunState.ball_size_mult * base_size
 	damage += RunState.ball_damage_bonus
+	_apply_special_tint()
 	# lets the death zone tell whether this was the last ball in play
 	add_to_group("balls")
+	_setup_trail()
 	_start_position = global_position
 	launch()
 
@@ -171,6 +173,7 @@ func _fire() -> void:
 ## puts the ball back at its start and relaunches it (with the aim arrow first)
 func respawn() -> void:
 	global_position = _start_position
+	_trail.clear_points()
 	launch()
 
 ## sends the ball off from pos straight away in a random direction, no aim
@@ -178,6 +181,7 @@ func respawn() -> void:
 ## set_start put them
 func release(pos: Vector2) -> void:
 	global_position = pos
+	_trail.clear_points()
 	_aim_left = 0.0
 	_arrow.hide()
 	_reset_loop_check()
@@ -200,6 +204,7 @@ func _physics_process(delta: float) -> void:
 		var before := _aim_left
 		_aim_left -= delta
 		_steer_arrow(delta)
+		_trail.clear_points()
 		# the first moment is skipped so the Enter that picked an upgrade or
 		# pressed Play can't also fire the ball
 		var fired := Input.is_action_just_pressed("ui_accept") and aim_time - _aim_left > 0.2
@@ -211,9 +216,12 @@ func _physics_process(delta: float) -> void:
 		return
 
 	_move_time += delta
+	_update_trail()
 	if _is_stuck():
 		_unstick()
 		return
+	if RunState.has_special("homing_ball"):
+		_home(delta)
 
 	# try to move. if hit something, return collision info null if not. delta converts px per s to px this frame
 	var motion := velocity * delta
@@ -246,13 +254,22 @@ func _hit(collision: KinematicCollision2D) -> bool:
 
 	# take_damage returns true when that hit killed it (or broke a chest open).
 	# then there's nothing left to bounce off, so fly on through
-	if collider.has_method("take_damage") and collider.take_damage(damage):
-		add_collision_exception_with(collider)
-		return true
+	if collider.has_method("take_damage"):
+		var was_enemy: bool = collider.is_in_group("enemies")
+		if collider.take_damage(damage):
+			add_collision_exception_with(collider)
+			if was_enemy and RunState.has_special("split_ball"):
+				_split.call_deferred()
+			return true
+		# fire ball burns straight through enemies that survive the hit too
+		if RunState.has_special("fire_ball"):
+			_pass_through(collider)
+			return true
 
 	# get_normal() is direction the suface faces. bounce() reflects our velocity off it
 	velocity = velocity.bounce(collision.get_normal())
 	_record_bounce()
+	_special_wall(collider, collision)
 	# enemies make their own hurt sound, so only blip for plain bounces
 	if not collider.has_method("take_damage"):
 		Sfx.play(&"ball_hit", 1.0, 0.05)
@@ -361,6 +378,31 @@ func _assist_aim(dir: Vector2) -> Vector2:
 	return result
 
 
+## Chest boost: the ball grows by mult for duration seconds, then shrinks
+## back. the hitbox grows with it
+func boost_size(mult: float, duration: float) -> void:
+	scale *= mult
+	flash_upgrade()
+	# false: the countdown stops while the game is paused
+	await get_tree().create_timer(duration, false).timeout
+	scale /= mult
+
+
+## Chest boost: the ball moves at mult times its speed for duration seconds
+func boost_speed(mult: float, duration: float) -> void:
+	_scale_speed(mult)
+	flash_upgrade()
+	await get_tree().create_timer(duration, false).timeout
+	_scale_speed(1.0 / mult)
+
+
+# changes the speed, and whatever the ball is doing right now to match
+func _scale_speed(mult: float) -> void:
+	speed *= mult
+	velocity *= mult
+	_launch_velocity *= mult
+
+
 ## quick white flash and swell on the sprite, so it's clear something just
 ## happened to this ball (like popping out of a chest). only the sprite
 ## pulses, the hitbox stays put
@@ -371,4 +413,156 @@ func flash_upgrade() -> void:
 	var tween := create_tween().set_parallel()
 	tween.tween_property(sprite, "scale", Vector2.ONE, upgrade_pulse_time) \
 		.set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
-	tween.tween_property(sprite, "modulate", Color.WHITE, upgrade_pulse_time)
+	tween.tween_property(sprite, "modulate", _tint, upgrade_pulse_time)
+
+
+# ---- special walls (mud and confusion tiles, see procedural_level.gd) ----
+
+## while mud has slowed it, how much slower it goes and for how long (s)
+const MUD_SLOW := 0.6
+const MUD_TIME := 2.5
+
+var _muddy := false
+
+
+# just bounced off a wall: if it was a special one, do its thing
+func _special_wall(collider: Object, collision: KinematicCollision2D) -> void:
+	var level := get_tree().current_scene
+	if not collider is TileMapLayer or not level.has_method("wall_type_at"):
+		return
+	var normal := collision.get_normal()
+	match level.wall_type_at(collision.get_position() - normal * 4.0):
+		"mud":
+			Fx.burst(get_parent(), global_position, Color(0.55, 0.36, 0.18), 8, 50.0)
+			Sfx.play(&"ball_hit", 0.6, 0.05)
+			if not _muddy:
+				_muddy = true
+				await boost_speed(MUD_SLOW, MUD_TIME)
+				_muddy = false
+		"confusion":
+			# any direction back into the room, at least 15 degrees off the wall
+			var angle := randf_range(-75.0, 75.0)
+			velocity = normal.rotated(deg_to_rad(angle)) * speed
+			Fx.burst(get_parent(), global_position, Color(0.8, 0.45, 1.0), 10)
+			flash_upgrade()
+			Sfx.play(&"aim_beep", 0.7)
+
+
+# ---- special balls (picked after a boss fight, see RunState.SPECIAL_BALLS) ----
+
+## colour the ball takes for each special ball. the last one picked wins
+const SPECIAL_TINTS := {
+	"fire_ball": Color(1.0, 0.55, 0.3),
+	"split_ball": Color(0.55, 0.9, 1.0),
+	"homing_ball": Color(0.85, 0.6, 1.0),
+}
+## most balls split ball can make, so the screen doesn't flood
+const MAX_SPLIT_BALLS := 5
+## homing: how fast it turns toward an enemy (degrees per s), and how far off
+## its path (degrees) an enemy can be and still pull it
+const HOMING_TURN := 70.0
+const HOMING_CONE := 75.0
+
+# what colour the sprite rests at, so flashes fade back to it
+var _tint := Color.WHITE
+
+
+func _apply_special_tint() -> void:
+	for id: String in RunState.specials:
+		_tint = SPECIAL_TINTS.get(id, _tint)
+	$Sprite2D.modulate = _tint
+
+
+# fire ball: ignore this enemy for a moment so the ball carries on through it,
+# then it can be hit again on the next pass
+func _pass_through(body: Node) -> void:
+	add_collision_exception_with(body)
+	await get_tree().create_timer(0.25, false).timeout
+	if is_instance_valid(body):
+		remove_collision_exception_with(body)
+
+
+# split ball: a kill sends a copy of this ball off at an angle
+func _split() -> void:
+	if get_tree().get_nodes_in_group("balls").size() >= MAX_SPLIT_BALLS:
+		return
+	var copy: Ball = load(scene_file_path).instantiate()
+	get_parent().add_child(copy)
+	# paddle set after it's in the tree, so its own first launch can't grab it
+	copy.paddle = paddle
+	copy.set_respawn(_start_position, launch_direction)
+	copy.release(global_position)
+	copy.velocity = velocity.rotated(deg_to_rad(35.0 if randf() < 0.5 else -35.0))
+	velocity = velocity.rotated(deg_to_rad(-15.0))
+	copy.flash_upgrade()
+
+
+# homing ball: bends the path a little toward the nearest enemy ahead of it
+func _home(delta: float) -> void:
+	var best: Node2D = null
+	var best_dist := INF
+	for enemy: Node2D in get_tree().get_nodes_in_group("enemies"):
+		var to_enemy := enemy.global_position - global_position
+		if absf(rad_to_deg(velocity.angle_to(to_enemy))) > HOMING_CONE:
+			continue
+		if to_enemy.length() < best_dist:
+			best_dist = to_enemy.length()
+			best = enemy
+	if best == null:
+		return
+	var turn := velocity.angle_to(best.global_position - global_position)
+	var step := deg_to_rad(HOMING_TURN) * delta
+	velocity = velocity.rotated(clampf(turn, -step, step))
+
+
+# ---- trail ----
+
+## how many frames of trail the ball leaves behind it
+@export var trail_length: int = 9
+## how see-through the trail is where it meets the ball (special balls glow more)
+@export var trail_alpha: float = 0.35
+@export var special_trail_alpha: float = 0.75
+
+# lives in the level next to the ball, so it stays put while the ball moves
+var _trail := Line2D.new()
+
+
+func _setup_trail() -> void:
+	var radius: float = $CollisionShape2D.shape.radius * scale.x
+	_trail.width = radius * 2.0
+	# thin at the tail, full width at the ball
+	var taper := Curve.new()
+	taper.add_point(Vector2(0, 0.1))
+	taper.add_point(Vector2(1, 1))
+	_trail.width_curve = taper
+	_trail.joint_mode = Line2D.LINE_JOINT_ROUND
+	_trail.end_cap_mode = Line2D.LINE_CAP_ROUND
+	var alpha := special_trail_alpha if not RunState.specials.is_empty() else trail_alpha
+	var fade := Gradient.new()
+	fade.set_color(0, Color(_tint, 0.0))
+	fade.set_color(1, Color(_tint, alpha))
+	_trail.gradient = fade
+	_attach_trail.call_deferred()
+
+
+func _attach_trail() -> void:
+	if not is_inside_tree():
+		return
+	get_parent().add_child(_trail)
+	# just before the ball so it draws underneath
+	get_parent().move_child(_trail, get_index())
+
+
+# one new point a frame where the ball is now, oldest dropped off the end
+func _update_trail() -> void:
+	if not _trail.is_inside_tree():
+		return
+	_trail.add_point(_trail.to_local(global_position))
+	while _trail.get_point_count() > trail_length:
+		_trail.remove_point(0)
+
+
+func _exit_tree() -> void:
+	# the trail isn't our child, so take it with us
+	if is_instance_valid(_trail):
+		_trail.queue_free()

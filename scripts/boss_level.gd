@@ -21,6 +21,10 @@ const WALL_ATLAS := Vector2i(0, 0)
 ## how far from dead centre (px) a chest can land
 @export var chest_spread := Vector2(56, 20)
 
+## health and speed (px per s) each boss after the first gets on top of the last
+@export var extra_boss_health: int = 2
+@export var extra_boss_speed: float = 15.0
+
 @onready var walls: TileMapLayer = $Walls
 @onready var ball: Ball = $Ball
 @onready var player: Player = $Player
@@ -38,6 +42,8 @@ var _chest_timer := Timer.new()
 
 func _ready() -> void:
 	Hud.show()
+	RunState.start_level()
+	LevelTheme.apply(self)
 	_court = _build_walls()
 	camera.position = _court.get_center()
 
@@ -49,6 +55,12 @@ func _ready() -> void:
 		Vector2(_court.position.x, bottom_y), Vector2(_court.end.x, bottom_y)]), outs, 0)
 	boss.position = Vector2(_court.get_center().x, top_y)
 	boss.set_lane(_court.position.x, _court.end.x)
+	# every boss after the first has more health and moves faster
+	@warning_ignore("integer_division")
+	var boss_number := maxi(LevelManager.level_number / LevelManager.BOSS_EVERY, 1)
+	boss.max_health += extra_boss_health * (boss_number - 1)
+	boss.health = boss.max_health
+	boss.speed += extra_boss_speed * (boss_number - 1)
 	boss.health_changed.connect(_on_boss_health_changed)
 	boss.defeated.connect(_on_boss_defeated)
 
@@ -67,6 +79,7 @@ func _ready() -> void:
 	_chest_timer.timeout.connect(_spawn_chest)
 	add_child(_chest_timer)
 	_chest_timer.start(chest_interval)
+	_spawn_twin_balls()
 
 
 ## Walls down both sides of the court, plus one cell at each corner of the
@@ -92,6 +105,7 @@ func _on_goal(body: Node2D) -> void:
 	if not body is Ball:
 		return
 	Sfx.play(&"boss_hurt")
+	Fx.shake(get_tree(), 3.0, 0.3)
 	boss.take_goal()
 
 	# like losing a ball on our side, minus the life: extra balls just vanish,
@@ -112,6 +126,7 @@ func _on_boss_health_changed(health: int, max_health: int) -> void:
 
 func _on_boss_defeated() -> void:
 	Sfx.play(&"boss_defeated")
+	Fx.shake(get_tree(), 6.0, 0.6)
 	LevelManager.level_cleared("Boss defeated")
 
 
@@ -141,7 +156,12 @@ func _spawn_chest() -> void:
 
 
 func _on_chest_broken(pos: Vector2) -> void:
-	if ball_scene:
+	# usually another ball, sometimes a short boost (see chest_rewards.gd)
+	var reward := ChestRewards.roll()
+	_popup(reward.text, pos)
+	if reward.id != "extra_ball":
+		ChestRewards.apply(reward.id, get_tree())
+	elif ball_scene:
 		var new_ball: Ball = ball_scene.instantiate()
 		add_child(new_ball)
 		# paddle set after it is in the tree so its own first launch cannot grab
@@ -152,3 +172,41 @@ func _on_chest_broken(pos: Vector2) -> void:
 		new_ball.release(pos)
 		new_ball.flash_upgrade()
 	_chest_timer.start(chest_interval)
+
+## Twin ball upgrade: one extra ball per stack shoots up the court shortly
+## after the fight starts
+func _spawn_twin_balls() -> void:
+	if RunState.extra_balls <= 0 or ball_scene == null:
+		return
+	# false: the timer stops while the game is paused, so it waits out the intro
+	await get_tree().create_timer(0.6, false).timeout
+	for i in RunState.extra_balls:
+		var new_ball: Ball = ball_scene.instantiate()
+		add_child(new_ball)
+		new_ball.paddle = player
+		new_ball.set_respawn(_ball_start, Vector2.UP)
+		new_ball.release(_ball_start)
+		new_ball.velocity = Vector2.UP.rotated(randf_range(-0.6, 0.6)) * new_ball.speed
+		new_ball.flash_upgrade()
+
+
+
+## Text that pops up where a chest broke, floats up and fades. a smaller
+## version of the one in procedural_level.gd
+func _popup(text: String, at: Vector2) -> void:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 16)
+	label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.55))
+	label.add_theme_color_override("font_shadow_color", Color(0.02, 0.03, 0.07))
+	label.add_theme_constant_override("shadow_offset_x", 1)
+	label.add_theme_constant_override("shadow_offset_y", 1)
+	label.z_index = 50
+	add_child(label)
+	label.size = label.get_minimum_size()
+	label.position = (at - global_position + Vector2(-label.size.x / 2, -label.size.y - 8)).round()
+	var tween := create_tween().set_parallel()
+	tween.tween_property(label, "position:y", label.position.y - 18.0, 1.6) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tween.tween_property(label, "modulate:a", 0.0, 0.55).set_delay(1.05)
+	tween.chain().tween_callback(label.queue_free)

@@ -23,6 +23,12 @@ extends CanvasLayer
 @onready var strip: ColorRect = $BannerStrip
 @onready var banner: Label = $Banner
 
+# smaller second line under the banner, like the run summary on game over.
+# a child of the banner so it fades and slides with it
+var _subtitle := Label.new()
+# how far the strip reaches below the middle of the screen with no subtitle
+var _strip_bottom: float
+
 
 func _ready() -> void:
 	# start clear: no dimming, no text
@@ -31,10 +37,27 @@ func _ready() -> void:
 	banner.text = ""
 	banner.modulate.a = 0.0
 
+	_strip_bottom = strip.offset_bottom
+	_subtitle.add_theme_font_size_override("font_size", 16)
+	_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_subtitle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_subtitle.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_subtitle.offset_top = 28
+	_subtitle.offset_bottom = 28
+	_subtitle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_subtitle.add_theme_color_override("font_shadow_color", Color(0.02, 0.03, 0.07))
+	_subtitle.add_theme_constant_override("shadow_offset_x", 1)
+	_subtitle.add_theme_constant_override("shadow_offset_y", 1)
+	banner.add_child(_subtitle)
+
 
 ## Pops the banner in, holds it, then leaves it on screen for fade_out to clear.
-func show_banner(text: String) -> void:
+## subtitle is an optional smaller line underneath. hold overrides banner_hold
+func show_banner(text: String, subtitle: String = "", hold: float = -1.0) -> void:
 	banner.text = text
+	_subtitle.text = subtitle
+	# the dark strip stretches down to fit the subtitle when there is one
+	strip.offset_bottom = _strip_bottom + (20.0 if subtitle != "" else 0.0)
 	_set_banner_drop(banner_pop_rise)
 
 	var tween := create_tween().set_parallel()
@@ -48,7 +71,7 @@ func show_banner(text: String) -> void:
 	await tween.finished
 
 	# create_timer keeps ticking while the tree is paused
-	await get_tree().create_timer(banner_hold).timeout
+	await get_tree().create_timer(hold if hold >= 0.0 else banner_hold).timeout
 
 
 ## Fades just the banner (and its strip) away, leaving the screen as it is.

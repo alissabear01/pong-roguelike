@@ -14,6 +14,10 @@ const SIDES: Array[Vector2i] = [Vector2i.DOWN, Vector2i.UP, Vector2i.LEFT, Vecto
 ## enemy scenes to spawn, one picked at random for each enemy
 @export var enemy_scenes: Array[PackedScene] = []
 
+## flying enemy that joins the mix from bat_from_level on
+@export var bat_scene: PackedScene = preload("res://scenes/entities/bat.tscn")
+@export var bat_from_level: int = 3
+
 ## chest that turns up during the room; breaking it lets out another ball
 @export var chest_scene: PackedScene
 
@@ -79,6 +83,13 @@ const SIDES: Array[Vector2i] = [Vector2i.DOWN, Vector2i.UP, Vector2i.LEFT, Vecto
 ## spots last of all
 @export var wall_margin: float = 40.0
 
+## special wall tiles: mud slows the ball down for a bit, confusion sends it
+## off at a random angle. none on level 1, then one more each level up to the max
+@export var max_special_walls: int = 4
+## colours painted over the special tiles
+@export var mud_color := Color(0.5, 0.32, 0.15, 0.6)
+@export var confusion_color := Color(0.8, 0.4, 1.0, 0.6)
+
 ## 0 rolls a new room every time, anything else always builds the same room
 @export var room_seed: int = 0
 
@@ -105,6 +116,8 @@ var _ball_direction: Vector2
 var _room: Rect2
 # the room minus the paddle's clearance: where enemies and chests can go
 var _play_zone: Rect2
+# special wall cells -> "mud" or "confusion"
+var _special_walls := {}
 # counts down to the next chest. runs on the physics clock, so pausing stops it
 var _chest_timer := Timer.new()
 
@@ -115,6 +128,7 @@ func _ready() -> void:
 	# printed so a weird room can be rebuilt by pasting this into room_seed
 	print("level %d, room seed %d" % [LevelManager.level_number, _rng.seed])
 
+	LevelTheme.apply(self)
 	_room = _build_walls()
 	_cut_hole(_room)
 	# shave the clearance off whichever sides the hole is on
@@ -125,6 +139,7 @@ func _ready() -> void:
 		-paddle_clearance if Vector2i.DOWN in _hole_sides else 0.0)
 	_place_paddle_and_ball()
 	_place_death_zone()
+	_place_special_walls()
 	_spawn_enemies()
 
 	# no chest at the start, the first one turns up after chest_interval
@@ -133,6 +148,7 @@ func _ready() -> void:
 	_chest_timer.timeout.connect(_spawn_chest)
 	add_child(_chest_timer)
 	_chest_timer.start(chest_interval)
+	_spawn_twin_balls()
 
 	# enemies are in the tree now, so the base level can count them
 	super._ready()
@@ -349,8 +365,14 @@ func _spawn_enemies() -> void:
 		for offset in [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
 			blocked[cell + offset] = true
 
-		var scene: PackedScene = enemy_scenes[_rng.randi_range(0, enemy_scenes.size() - 1)]
+		var pool := enemy_scenes.duplicate()
+		if bat_scene and LevelManager.level_number >= bat_from_level:
+			pool.append(bat_scene)
+		var scene: PackedScene = pool[_rng.randi_range(0, pool.size() - 1)]
 		var enemy := scene.instantiate()
+		# past the first boss every enemy takes one more hit
+		if LevelManager.level_number > LevelManager.BOSS_EVERY:
+			enemy.max_health += 1
 		enemy.position = _cell_position(cell, zone, margin)
 		# keeps it inside the room and out of the paddle's clearance
 		enemy.move_bounds = zone
@@ -410,8 +432,13 @@ func _too_close(pos: Vector2, nodes: Array, distance: float) -> bool:
 
 
 func _on_chest_broken(pos: Vector2) -> void:
-	_release_ball(pos)
-	_popup("Extra ball", pos)
+	# usually another ball, sometimes a short boost (see chest_rewards.gd)
+	var reward := ChestRewards.roll()
+	if reward.id == "extra_ball":
+		_release_ball(pos)
+	else:
+		ChestRewards.apply(reward.id, get_tree())
+	_popup(reward.text, pos)
 	_chest_timer.start(chest_interval)
 
 
@@ -419,10 +446,10 @@ func _on_chest_broken(pos: Vector2) -> void:
 ## direction, with a flash so you spot it. It never waits on the paddle. If
 ## it's ever the last ball left and gets lost, it comes back to the paddle
 ## for an aimed shot like the first one.
-func _release_ball(pos: Vector2) -> void:
+func _release_ball(pos: Vector2) -> Ball:
 	if ball_scene == null:
 		push_warning("no ball_scene set on %s" % name)
-		return
+		return null
 	var new_ball: Ball = ball_scene.instantiate()
 	add_child(new_ball)
 	# paddle set after it's in the tree, so its own first launch can't grab it
@@ -430,6 +457,21 @@ func _release_ball(pos: Vector2) -> void:
 	new_ball.set_respawn(_ball_start, _ball_direction)
 	new_ball.release(pos)
 	new_ball.flash_upgrade()
+	return new_ball
+
+
+## Twin ball upgrade: one extra ball per stack shoots into the room from in
+## front of the paddle shortly after the level starts. Like chest balls, it
+## just vanishes if it's lost while another ball is still in play
+func _spawn_twin_balls() -> void:
+	if RunState.extra_balls <= 0 or ball_scene == null:
+		return
+	# false: the timer stops while the game is paused, so it waits out the intro
+	await get_tree().create_timer(0.6, false).timeout
+	for i in RunState.extra_balls:
+		var new_ball := _release_ball(_ball_start)
+		# fire it into the room, fanned out a bit, rather than any old way
+		new_ball.velocity = _ball_direction.rotated(randf_range(-0.6, 0.6)) * new_ball.speed
 
 
 ## Pops some text up at a spot in the room (global). It floats up and fades,
@@ -477,3 +519,57 @@ func _shuffle(arr: Array) -> void:
 		var tmp = arr[i]
 		arr[i] = arr[j]
 		arr[j] = tmp
+
+
+## Turns a few wall cells (never by the hole or in a corner) into mud or
+## confusion tiles and paints them so they stand out. The ball asks
+## wall_type_at() when it bounces off a wall.
+func _place_special_walls() -> void:
+	var count := mini(LevelManager.level_number - 1, max_special_walls)
+	if count <= 0:
+		return
+	var interior := Rect2i(Vector2i(_room.position) / TILE_SIZE, Vector2i(_room.size) / TILE_SIZE)
+	var candidates: Array[Vector2i] = []
+	for cell in walls.get_used_cells():
+		# corners are outside the interior on both axes
+		var beside_x := cell.x >= interior.position.x and cell.x < interior.end.x
+		var beside_y := cell.y >= interior.position.y and cell.y < interior.end.y
+		if not (beside_x or beside_y):
+			continue
+		# keep the hole and the wall stubs next to it plain
+		if _near_track(Vector2(cell) * TILE_SIZE + Vector2.ONE * TILE_SIZE / 2.0, TILE_SIZE * 2.5):
+			continue
+		candidates.append(cell)
+	_shuffle(candidates)
+
+	for i in mini(count, candidates.size()):
+		var cell := candidates[i]
+		var type := "mud" if _rng.randf() < 0.5 else "confusion"
+		_special_walls[cell] = type
+		var paint := ColorRect.new()
+		paint.size = Vector2.ONE * TILE_SIZE
+		paint.position = walls.to_global(Vector2(cell * TILE_SIZE)) - global_position
+		paint.color = mud_color if type == "mud" else confusion_color
+		paint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# on the level, not the walls, so the zone tint doesn't muddy its colour
+		add_child(paint)
+		if type == "confusion":
+			# confusion tiles shimmer so they read as magic
+			var tween := paint.create_tween().set_loops()
+			tween.tween_property(paint, "modulate:a", 0.45, 0.6).set_trans(Tween.TRANS_SINE)
+			tween.tween_property(paint, "modulate:a", 1.0, 0.6).set_trans(Tween.TRANS_SINE)
+
+
+## "mud", "confusion" or "" for the wall at a global position (just inside the
+## wall the ball touched)
+func wall_type_at(pos: Vector2) -> String:
+	return _special_walls.get(walls.local_to_map(walls.to_local(pos)), "")
+
+
+# true if pos is within distance of the paddle's track
+func _near_track(pos: Vector2, distance: float) -> bool:
+	for i in _track.size() - 1:
+		var closest := Geometry2D.get_closest_point_to_segment(pos, _track[i], _track[i + 1])
+		if pos.distance_to(closest) < distance:
+			return true
+	return false

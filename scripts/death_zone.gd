@@ -21,7 +21,16 @@ func _on_body_entered(body: Node2D) -> void:
 
 	# that was the last one: lose a life and bring it back at the paddle
 	body.add_to_group("balls")
+	# a lucky charm save: no life lost, the ball just comes back to the paddle
+	if RunState.use_save():
+		Sfx.play(&"chest_open", 1.3)
+		Fx.burst(get_parent(), body.global_position, Color(1.0, 0.85, 0.4), 14)
+		Fx.shake(get_tree(), 2.0, 0.2)
+		body.respawn()
+		body.flash_upgrade()
+		return
 	Sfx.play(&"life_lost")
+	Fx.shake(get_tree(), 5.0, 0.4)
 	var run_over := RunState.lose_life()
 	if run_over:
 		LevelManager.game_over()

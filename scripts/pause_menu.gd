@@ -23,10 +23,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
-# only pause during normal play: in a level, not mid-fade, not while picking an upgrade
+# only pause during normal play: in a level or boss fight, not mid-fade, not while picking an upgrade
 func _can_pause() -> bool:
 	var scene := get_tree().current_scene
-	if scene == null or scene.scene_file_path != LevelManager.LEVEL_SCENE:
+	if scene == null or not scene.scene_file_path in [LevelManager.LEVEL_SCENE, LevelManager.BOSS_SCENE]:
 		return false
 	return not LevelManager.is_changing() and not UpgradePicker.visible
 
