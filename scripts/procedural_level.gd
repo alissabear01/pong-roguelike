@@ -20,6 +20,31 @@ const CONFUSION_FRAME := 15
 # colour of the bits a broken mushroom or vine leaves
 const MUSHROOM_BITS := Color(0.95, 0.5, 0.6)
 const VINE_BITS := Color(0.45, 0.65, 0.25)
+# lights the back wall by how far each pixel is outside the room: a faint warm
+# glow inside, fading to dark shade further out
+const ROOM_LIGHT_SHADER := """
+shader_type canvas_item;
+uniform vec2 room_position;
+uniform vec2 room_size;
+uniform float fade = 96.0;
+uniform float darkest = 0.55;
+// where the overlay itself sits, so UV can be turned back into level px
+uniform vec2 area_position;
+uniform vec2 area_size;
+void fragment() {
+	vec2 world = area_position + UV * area_size;
+	vec2 centre = room_position + room_size * 0.5;
+	vec2 d = abs(world - centre) - room_size * 0.5;
+	// signed distance to the room's edge: negative inside
+	float edge = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+	float t = smoothstep(-64.0, fade, edge);
+	// a faint warm glow lifts the bricks inside, black shade takes over outside
+	float glow = 0.09 * (1.0 - t);
+	float shade = darkest * t;
+	float alpha = glow + shade;
+	COLOR = vec4(vec3(1.0, 0.8, 0.55) * glow / max(alpha, 0.001), alpha);
+}
+"""
 
 ## enemy scenes to spawn, one picked at random for each enemy
 @export var enemy_scenes: Array[PackedScene] = []
@@ -101,9 +126,15 @@ const VINE_BITS := Color(0.45, 0.65, 0.25)
 @export var confusion_color := Color(0.8, 0.4, 1.0, 0.6)
 
 ## wall torches in each room, and vines and mushrooms in the mossy caves
-@export var torches_per_room: int = 3
+@export var torches_per_room: int = 6
+## how bright each torch's glow is (0 = none, 1 = full)
+@export var torch_glow: float = 0.25
 @export var vines_per_room: int = 3
 @export var mushrooms_per_room: int = 5
+## how far (px) outside the room the torch light takes to fade out, and how
+## dark it gets out there (0 = not at all, 1 = black)
+@export var room_light_fade: float = 96.0
+@export var room_light_darkest: float = 0.55
 
 ## 0 rolls a new room every time, anything else always builds the same room
 @export var room_seed: int = 0
@@ -133,6 +164,10 @@ var _room: Rect2
 var _play_zone: Rect2
 # special wall cells -> "mud" or "confusion"
 var _special_walls := {}
+# the art drawn on those cells, kept just above the walls so the shadow covers it
+var _special_tiles: Array[Node] = []
+# the torch light / shadow overlay
+var _room_shade: ColorRect
 # counts down to the next chest. runs on the physics clock, so pausing stops it
 var _chest_timer := Timer.new()
 
@@ -145,6 +180,7 @@ func _ready() -> void:
 
 	LevelTheme.apply(self)
 	_room = _build_walls()
+	_add_room_light()
 	_cut_hole(_room)
 	# shave the clearance off whichever sides the hole is on
 	_play_zone = _room.grow_individual(
@@ -157,6 +193,7 @@ func _ready() -> void:
 	_place_special_walls()
 	_spawn_enemies()
 	_place_decor()
+	_layer_room_shade()
 
 	# no chest at the start, the first one turns up after chest_interval
 	_chest_timer.one_shot = true
@@ -568,6 +605,7 @@ func _place_special_walls() -> void:
 			var swirl := _sheet_sprite(CONFUSION_FRAME)
 			swirl.position = top_left + Vector2.ONE * TILE_SIZE / 2.0
 			add_child(swirl)
+			_special_tiles.append(swirl)
 			# confusion tiles pulse brighter so they read as magic
 			var tween := swirl.create_tween().set_loops()
 			tween.tween_property(swirl, "modulate", Color(1.5, 1.3, 1.6), 0.6).set_trans(Tween.TRANS_SINE)
@@ -580,38 +618,33 @@ func _place_special_walls() -> void:
 			paint.color = mud_color
 			paint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			add_child(paint)
+			_special_tiles.append(paint)
 
 
 ## Torches on the walls in every zone, plus mushrooms and roots on the floor
 ## in the mossy caves. Just for looks: none of it collides.
 func _place_decor() -> void:
 	var interior := Rect2i(Vector2i(_room.position) / TILE_SIZE, Vector2i(_room.size) / TILE_SIZE)
-	# torches hang on the dark back wall inside the room, along its top row
-	# (or the bottom row if the hole is up there). the ball passes over them
-	var wall_y := interior.position.y
-	if Vector2i.UP in _hole_sides:
-		wall_y = interior.end.y - 1
+	# torches hang on the dark back wall, scattered anywhere inside the room.
+	# the ball passes over them
 	var torch_cells: Array[Vector2i] = []
-	for x in range(interior.position.x + 1, interior.end.x - 1):
-		var cell := Vector2i(x, wall_y)
-		if walls.get_cell_source_id(cell) != -1:
-			continue
-		if _near_track(_cell_centre(cell), TILE_SIZE * 3.5):
-			continue
-		torch_cells.append(cell)
+	for x in range(interior.position.x, interior.end.x):
+		for y in range(interior.position.y, interior.end.y):
+			torch_cells.append(Vector2i(x, y))
 	_shuffle(torch_cells)
 	var torches := 0
 	for cell in torch_cells:
 		if torches >= torches_per_room:
 			break
-		# keep torches spread out
-		var crowded := false
-		for other in get_tree().get_nodes_in_group("torch"):
-			if absf(other.position.x - _cell_centre(cell).x) < TILE_SIZE * 4:
-				crowded = true
-		if crowded:
+		var pos := _cell_centre(cell)
+		if _near_track(pos, TILE_SIZE * 3.5):
 			continue
-		_add_torch(_cell_centre(cell))
+		if _too_close(pos, enemies.get_children(), TILE_SIZE * 1.5):
+			continue
+		# keep torches spread out
+		if _too_close(pos, get_tree().get_nodes_in_group("torch"), TILE_SIZE * 5):
+			continue
+		_add_torch(pos)
 		torches += 1
 
 	if LevelTheme.zone_index(LevelManager.level_number) != 1:
@@ -666,14 +699,14 @@ func _add_torch(pos: Vector2) -> void:
 	var glow := Sprite2D.new()
 	glow.texture = _glow_texture()
 	glow.position = pos + Vector2(0, -3)
-	glow.modulate = Color(1.0, 0.6, 0.25, 0.5)
+	glow.modulate = Color(1.0, 0.6, 0.25, torch_glow)
 	var add := CanvasItemMaterial.new()
 	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	glow.material = add
 	add_child(glow)
 	var flicker := glow.create_tween().set_loops()
-	flicker.tween_property(glow, "modulate:a", 0.3, _rng.randf_range(0.25, 0.45))
-	flicker.tween_property(glow, "modulate:a", 0.5, _rng.randf_range(0.25, 0.45))
+	flicker.tween_property(glow, "modulate:a", torch_glow * 0.6, _rng.randf_range(0.25, 0.45))
+	flicker.tween_property(glow, "modulate:a", torch_glow, _rng.randf_range(0.25, 0.45))
 
 	var torch := _sheet_sprite(TORCH_FRAMES[0])
 	torch.position = pos
@@ -731,3 +764,38 @@ func _near_track(pos: Vector2, distance: float) -> bool:
 		if pos.distance_to(closest) < distance:
 			return true
 	return false
+
+
+## Torch light: the back wall stays lit inside the room and fades darker the
+## further it is outside, on every side. A dark overlay drawn under everything
+## else in the level, so only the background is shaded.
+func _add_room_light() -> void:
+	var shader := Shader.new()
+	shader.code = ROOM_LIGHT_SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	mat.set_shader_parameter("room_position", _room.position)
+	mat.set_shader_parameter("room_size", _room.size)
+	mat.set_shader_parameter("fade", room_light_fade)
+	mat.set_shader_parameter("darkest", room_light_darkest)
+	var shade := ColorRect.new()
+	shade.material = mat
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# big enough to cover the screen round any room
+	var area := _room.grow(2000.0)
+	shade.position = area.position
+	shade.size = area.size
+	mat.set_shader_parameter("area_position", area.position)
+	mat.set_shader_parameter("area_size", area.size)
+	add_child(shade)
+	_room_shade = shade
+
+
+# draw order: back wall, stone walls, special tiles, then the shadow over all
+# of them, with torches, plants, enemies and balls on top, unshaded
+func _layer_room_shade() -> void:
+	var index := walls.get_index() + 1
+	for tile in _special_tiles:
+		move_child(tile, index)
+		index += 1
+	move_child(_room_shade, index)
