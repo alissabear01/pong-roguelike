@@ -119,6 +119,26 @@ func bounce_direction(point: Vector2, max_angle: float) -> Vector2:
 	return up * cos(angle) + along * sin(angle)
 
 
+## If a ball at point (global) has got into the hole the paddle slides along,
+## like squeezed between the paddle's end and the wall, returns a spot just
+## inside the room in front of it so it can't get pinned there. Otherwise
+## returns point unchanged.
+func push_out(point: Vector2, ball_radius: float) -> Vector2:
+	if _track.is_empty():
+		return point
+	var parent: Node2D = get_parent()
+	var local := parent.to_local(point)
+	var clear := _thickness / 2 + ball_radius + 1.0
+	for i in _track.size() - 1:
+		var closest := Geometry2D.get_closest_point_to_segment(local, _track[i], _track[i + 1])
+		var into_room := -_track_out[i]
+		# how far into the room the ball is, measured from the middle of the lane
+		var depth := (local - closest).dot(into_room)
+		if local.distance_to(closest) < clear and depth < clear:
+			return parent.to_global(closest + into_room * clear)
+	return point
+
+
 ## Where the ball sits while it's being aimed: resting on the paddle's inside
 ## face, in the middle of it. Returns [spot, direction into the room], both in
 ## global space. ball_radius keeps the ball just clear of the paddle.

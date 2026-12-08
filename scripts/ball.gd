@@ -240,6 +240,9 @@ func _physics_process(delta: float) -> void:
 func _hit(collision: KinematicCollision2D) -> bool:
 	var collider := collision.get_collider()
 	if collider is Player:
+		# squeezed into the hole beside the paddle: pop it back into the room
+		# first, so it can't get caught between the paddle and the wall
+		global_position = collider.push_out(global_position, $CollisionShape2D.shape.radius * scale.x)
 		velocity = _bounce_off_paddle(collider)
 		# the player is steering it, so whatever it was doing isn't a loop
 		_reset_loop_check()
