@@ -459,6 +459,8 @@ const SPECIAL_TINTS := {
 	"split_ball": Color(0.55, 0.9, 1.0),
 	"homing_ball": Color(0.85, 0.6, 1.0),
 }
+## the fire ball's cell in spritesheet_base.png
+const FIRE_BALL_FRAME := 14
 ## most balls split ball can make, so the screen doesn't flood
 const MAX_SPLIT_BALLS := 5
 ## homing: how fast it turns toward an enemy (degrees per s), and how far off
@@ -468,11 +470,19 @@ const HOMING_CONE := 75.0
 
 # what colour the sprite rests at, so flashes fade back to it
 var _tint := Color.WHITE
+# colour of the trail, the same as the tint unless the sprite brings its own colours
+var _trail_tint := Color.WHITE
 
 
 func _apply_special_tint() -> void:
 	for id: String in RunState.specials:
 		_tint = SPECIAL_TINTS.get(id, _tint)
+	_trail_tint = _tint
+	# fire ball has its own flaming sprite, so it keeps its colours untinted
+	if RunState.has_special("fire_ball"):
+		$Sprite2D.frame = FIRE_BALL_FRAME
+		if _tint == SPECIAL_TINTS.fire_ball:
+			_tint = Color.WHITE
 	$Sprite2D.modulate = _tint
 
 
@@ -542,8 +552,8 @@ func _setup_trail() -> void:
 	_trail.end_cap_mode = Line2D.LINE_CAP_ROUND
 	var alpha := special_trail_alpha if not RunState.specials.is_empty() else trail_alpha
 	var fade := Gradient.new()
-	fade.set_color(0, Color(_tint, 0.0))
-	fade.set_color(1, Color(_tint, alpha))
+	fade.set_color(0, Color(_trail_tint, 0.0))
+	fade.set_color(1, Color(_trail_tint, alpha))
 	_trail.gradient = fade
 	_attach_trail.call_deferred()
 

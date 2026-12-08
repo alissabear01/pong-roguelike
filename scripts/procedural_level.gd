@@ -11,6 +11,16 @@ const WALL_ATLAS := Vector2i(0, 0)
 # the sides the hole can go on, as the direction pointing out of the room
 const SIDES: Array[Vector2i] = [Vector2i.DOWN, Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT]
 
+# cells of spritesheet_base.png (4x4 grid, counted left to right, top to bottom)
+const SHEET := preload("res://assets/sprites/spritesheet_base.png")
+const MUSHROOM_FRAME := 9
+const ROOTS_FRAME := 10
+const TORCH_FRAMES: Array[int] = [12, 13]
+const CONFUSION_FRAME := 15
+# colour of the bits a broken mushroom or vine leaves
+const MUSHROOM_BITS := Color(0.95, 0.5, 0.6)
+const VINE_BITS := Color(0.45, 0.65, 0.25)
+
 ## enemy scenes to spawn, one picked at random for each enemy
 @export var enemy_scenes: Array[PackedScene] = []
 
@@ -90,6 +100,11 @@ const SIDES: Array[Vector2i] = [Vector2i.DOWN, Vector2i.UP, Vector2i.LEFT, Vecto
 @export var mud_color := Color(0.5, 0.32, 0.15, 0.6)
 @export var confusion_color := Color(0.8, 0.4, 1.0, 0.6)
 
+## wall torches in each room, and vines and mushrooms in the mossy caves
+@export var torches_per_room: int = 3
+@export var vines_per_room: int = 3
+@export var mushrooms_per_room: int = 5
+
 ## 0 rolls a new room every time, anything else always builds the same room
 @export var room_seed: int = 0
 
@@ -141,6 +156,7 @@ func _ready() -> void:
 	_place_death_zone()
 	_place_special_walls()
 	_spawn_enemies()
+	_place_decor()
 
 	# no chest at the start, the first one turns up after chest_interval
 	_chest_timer.one_shot = true
@@ -546,18 +562,160 @@ func _place_special_walls() -> void:
 		var cell := candidates[i]
 		var type := "mud" if _rng.randf() < 0.5 else "confusion"
 		_special_walls[cell] = type
-		var paint := ColorRect.new()
-		paint.size = Vector2.ONE * TILE_SIZE
-		paint.position = walls.to_global(Vector2(cell * TILE_SIZE)) - global_position
-		paint.color = mud_color if type == "mud" else confusion_color
-		paint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var top_left := walls.to_global(Vector2(cell * TILE_SIZE)) - global_position
 		# on the level, not the walls, so the zone tint doesn't muddy its colour
-		add_child(paint)
 		if type == "confusion":
-			# confusion tiles shimmer so they read as magic
-			var tween := paint.create_tween().set_loops()
-			tween.tween_property(paint, "modulate:a", 0.45, 0.6).set_trans(Tween.TRANS_SINE)
-			tween.tween_property(paint, "modulate:a", 1.0, 0.6).set_trans(Tween.TRANS_SINE)
+			var swirl := _sheet_sprite(CONFUSION_FRAME)
+			swirl.position = top_left + Vector2.ONE * TILE_SIZE / 2.0
+			add_child(swirl)
+			# confusion tiles pulse brighter so they read as magic
+			var tween := swirl.create_tween().set_loops()
+			tween.tween_property(swirl, "modulate", Color(1.5, 1.3, 1.6), 0.6).set_trans(Tween.TRANS_SINE)
+			tween.tween_property(swirl, "modulate", Color.WHITE, 0.6).set_trans(Tween.TRANS_SINE)
+		else:
+			# mud is still a placeholder colour until it has art
+			var paint := ColorRect.new()
+			paint.size = Vector2.ONE * TILE_SIZE
+			paint.position = top_left
+			paint.color = mud_color
+			paint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(paint)
+
+
+## Torches on the walls in every zone, plus mushrooms and roots on the floor
+## in the mossy caves. Just for looks: none of it collides.
+func _place_decor() -> void:
+	var interior := Rect2i(Vector2i(_room.position) / TILE_SIZE, Vector2i(_room.size) / TILE_SIZE)
+	# torches hang on the dark back wall inside the room, along its top row
+	# (or the bottom row if the hole is up there). the ball passes over them
+	var wall_y := interior.position.y
+	if Vector2i.UP in _hole_sides:
+		wall_y = interior.end.y - 1
+	var torch_cells: Array[Vector2i] = []
+	for x in range(interior.position.x + 1, interior.end.x - 1):
+		var cell := Vector2i(x, wall_y)
+		if walls.get_cell_source_id(cell) != -1:
+			continue
+		if _near_track(_cell_centre(cell), TILE_SIZE * 3.5):
+			continue
+		torch_cells.append(cell)
+	_shuffle(torch_cells)
+	var torches := 0
+	for cell in torch_cells:
+		if torches >= torches_per_room:
+			break
+		# keep torches spread out
+		var crowded := false
+		for other in get_tree().get_nodes_in_group("torch"):
+			if absf(other.position.x - _cell_centre(cell).x) < TILE_SIZE * 4:
+				crowded = true
+		if crowded:
+			continue
+		_add_torch(_cell_centre(cell))
+		torches += 1
+
+	if LevelTheme.zone_index(LevelManager.level_number) != 1:
+		return
+	# mossy caves: vines hanging off the top and side walls, mushrooms on the bottom wall
+	var edge: Array[Vector2i] = []
+	for x in range(interior.position.x, interior.end.x):
+		edge.append(Vector2i(x, interior.position.y))
+	for y in range(interior.position.y + 1, interior.end.y - 1):
+		edge.append(Vector2i(interior.position.x, y))
+		edge.append(Vector2i(interior.end.x - 1, y))
+	_shuffle(edge)
+	# mushrooms grow on top of the bottom wall, so only where there is one
+	var ledge: Array[Vector2i] = []
+	for x in range(interior.position.x, interior.end.x):
+		var cell := Vector2i(x, interior.end.y - 1)
+		if walls.get_cell_source_id(cell + Vector2i.DOWN) != -1:
+			ledge.append(cell)
+	_shuffle(ledge)
+	# start with the torches, so plants keep clear of them too
+	var plants: Array[Node] = get_tree().get_nodes_in_group("torch")
+	_scatter_plants(ledge, MUSHROOM_FRAME, mushrooms_per_room, plants)
+	_scatter_plants(edge, ROOTS_FRAME, vines_per_room, plants)
+
+
+# puts up to count plants on the given cells, skipping any too close to the
+# paddle, an enemy or another plant
+func _scatter_plants(cells: Array[Vector2i], frame: int, count: int, plants: Array[Node]) -> void:
+	var placed := 0
+	for cell in cells:
+		if placed >= count:
+			return
+		var pos := _cell_centre(cell)
+		if _near_track(pos, TILE_SIZE * 3):
+			continue
+		if _too_close(pos, enemies.get_children(), TILE_SIZE * 1.5) or _too_close(pos, plants, TILE_SIZE * 3):
+			continue
+		var art := _sheet_sprite(frame)
+		art.flip_h = _rng.randf() < 0.5
+		var plant := BreakablePlant.new()
+		plant.setup(art, MUSHROOM_BITS if frame == MUSHROOM_FRAME else VINE_BITS)
+		plant.position = pos
+		add_child(plant)
+		# under the enemies and balls
+		move_child(plant, enemies.get_index())
+		plants.append(plant)
+		placed += 1
+
+
+# a wall torch: two frames of flame flicker, and a soft glow round it
+func _add_torch(pos: Vector2) -> void:
+	var glow := Sprite2D.new()
+	glow.texture = _glow_texture()
+	glow.position = pos + Vector2(0, -3)
+	glow.modulate = Color(1.0, 0.6, 0.25, 0.5)
+	var add := CanvasItemMaterial.new()
+	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	glow.material = add
+	add_child(glow)
+	var flicker := glow.create_tween().set_loops()
+	flicker.tween_property(glow, "modulate:a", 0.3, _rng.randf_range(0.25, 0.45))
+	flicker.tween_property(glow, "modulate:a", 0.5, _rng.randf_range(0.25, 0.45))
+
+	var torch := _sheet_sprite(TORCH_FRAMES[0])
+	torch.position = pos
+	torch.add_to_group("torch")
+	add_child(torch)
+	# under the enemies and balls, glow first so it sits behind the flame
+	move_child(glow, enemies.get_index())
+	move_child(torch, enemies.get_index())
+	var frames := torch.create_tween().set_loops()
+	frames.tween_interval(_rng.randf_range(0.12, 0.2))
+	frames.tween_callback(func() -> void:
+		torch.frame = TORCH_FRAMES[1] if torch.frame == TORCH_FRAMES[0] else TORCH_FRAMES[0])
+
+
+# a soft round light that fades out to nothing at the edge
+func _glow_texture() -> GradientTexture2D:
+	var gradient := Gradient.new()
+	gradient.set_color(0, Color.WHITE)
+	gradient.set_color(1, Color(1, 1, 1, 0))
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(0.5, 0.0)
+	texture.width = 48
+	texture.height = 48
+	return texture
+
+
+# one 16x16 cell of spritesheet_base.png
+func _sheet_sprite(frame: int) -> Sprite2D:
+	var sprite := Sprite2D.new()
+	sprite.texture = SHEET
+	sprite.hframes = 4
+	sprite.vframes = 4
+	sprite.frame = frame
+	return sprite
+
+
+# a wall cell's centre in level coordinates
+func _cell_centre(cell: Vector2i) -> Vector2:
+	return walls.to_global(Vector2(cell * TILE_SIZE) + Vector2.ONE * TILE_SIZE / 2.0) - global_position
 
 
 ## "mud", "confusion" or "" for the wall at a global position (just inside the
