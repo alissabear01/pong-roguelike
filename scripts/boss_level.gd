@@ -228,5 +228,7 @@ func _dress_boss() -> void:
 	sprite.region_enabled = true
 	sprite.region_rect = BOSS_PADDLE_REGION
 	sprite.self_modulate = Color.WHITE
+	# the art faces up like the player's paddle; the boss is at the top, so flip it to face down
+	sprite.flip_v = true
 	var hitbox: RectangleShape2D = boss.get_node("CollisionShape2D").shape
 	sprite.scale = Vector2(hitbox.size.x / BOSS_PADDLE_REGION.size.x, 1.0)

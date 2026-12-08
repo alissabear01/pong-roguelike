@@ -68,6 +68,12 @@ func set_track(points: PackedVector2Array, outs: Array[Vector2], start_segment: 
 	# swap the straight sprite for a line that can bend
 	_line = Line2D.new()
 	_line.texture = _paddle_texture()
+	# a Line2D draws the top of its texture on the left of the way the track runs.
+	# if that side is outside the room, flip the art so the top always faces in
+	if _tangent(0).orthogonal().dot(outs[0]) > 0.0:
+		var flipped := _line.texture.get_image()
+		flipped.flip_y()
+		_line.texture = ImageTexture.create_from_image(flipped)
 	_line.texture_mode = Line2D.LINE_TEXTURE_STRETCH
 	_line.joint_mode = Line2D.LINE_JOINT_SHARP
 	_line.width = _line.texture.get_height()
