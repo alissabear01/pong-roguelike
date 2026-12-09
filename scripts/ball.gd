@@ -100,6 +100,7 @@ func _ready() -> void:
 	add_to_group("balls")
 	_setup_trail()
 	_arrow.scale.y = arrow_width
+	_add_glow()
 	_start_position = global_position
 	launch()
 
@@ -608,3 +609,41 @@ func _exit_tree() -> void:
 	# the trail isn't our child, so take it with us
 	if is_instance_valid(_trail):
 		_trail.queue_free()
+
+
+# ---- glow: a soft light round the ball in its own colour, like a small torch ----
+
+## how bright the glow round the ball is (0 = none)
+@export var glow_strength: float = 0.22
+## how wide the glow is, px across (the torches' are 48)
+@export var glow_size: float = 30.0
+
+static var _glow_tex: GradientTexture2D
+
+
+func _add_glow() -> void:
+	if glow_strength <= 0.0:
+		return
+	if _glow_tex == null:
+		var gradient := Gradient.new()
+		gradient.set_color(0, Color.WHITE)
+		gradient.set_color(1, Color(1, 1, 1, 0))
+		_glow_tex = GradientTexture2D.new()
+		_glow_tex.gradient = gradient
+		_glow_tex.fill = GradientTexture2D.FILL_RADIAL
+		_glow_tex.fill_from = Vector2(0.5, 0.5)
+		_glow_tex.fill_to = Vector2(0.5, 0.0)
+		_glow_tex.width = 48
+		_glow_tex.height = 48
+	var glow := Sprite2D.new()
+	glow.name = "Glow"
+	glow.texture = _glow_tex
+	glow.scale = Vector2.ONE * glow_size / 48.0
+	# the same colour as the trail: warm white, or the special ball's colour
+	var color := _trail_tint if _trail_tint != Color.WHITE else Color(1.0, 0.85, 0.6)
+	glow.modulate = Color(color, glow_strength)
+	var add := CanvasItemMaterial.new()
+	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	glow.material = add
+	glow.show_behind_parent = true
+	add_child(glow)
