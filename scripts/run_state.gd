@@ -10,6 +10,8 @@ signal upgrades_changed
 
 ## fires when the lucky charm saves left this level change, for the HUD clover
 signal saves_changed(saves_left: int)
+## fires when the coin count changes, for the HUD (and the shop)
+signal coins_changed(coins: int)
 
 const STARTING_LIVES: int = 3
 
@@ -64,6 +66,9 @@ var taken: Dictionary = {}
 ## enemies killed this run, for the game over summary
 var enemies_defeated: int = 0
 
+## coins picked up this run. enemies and chests drop them; the shop spends them
+var coins: int = 0
+
 func _ready() -> void:
 	reset_run()
 
@@ -82,9 +87,11 @@ func reset_run() -> void:
 	specials = []
 	taken = {}
 	enemies_defeated = 0
+	coins = 0
 	lives_changed.emit(lives)
 	saves_changed.emit(saves_left)
 	upgrades_changed.emit()
+	coins_changed.emit(coins)
 
 ## called by every level as it starts, to refill the per-level lucky charm saves
 func start_level() -> void:
@@ -150,3 +157,19 @@ func apply_upgrade(id: String) -> void:
 			return
 	taken[id] = taken.get(id, 0) + 1
 	upgrades_changed.emit()
+
+
+## adds picked up coins to the run
+func add_coins(amount: int) -> void:
+	coins += amount
+	coins_changed.emit(coins)
+
+
+## for the shop: takes amount coins if the run has that many. false means
+## not enough, and nothing is taken
+func spend_coins(amount: int) -> bool:
+	if amount > coins:
+		return false
+	coins -= amount
+	coins_changed.emit(coins)
+	return true

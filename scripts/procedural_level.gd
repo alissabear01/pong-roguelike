@@ -535,7 +535,7 @@ func _on_chest_broken(pos: Vector2) -> void:
 	if reward.id == "extra_ball":
 		_release_ball(pos)
 	else:
-		ChestRewards.apply(reward.id, get_tree())
+		ChestRewards.apply(reward.id, get_tree(), pos)
 	_popup(reward.text, pos)
 	_chest_timer.start(chest_interval)
 

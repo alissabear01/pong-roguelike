@@ -6,6 +6,8 @@ extends "res://scripts/enemy.gd"
 @export var patrol_distance: float = 16.0
 ## walk speed in px per s
 @export var walk_speed: float = 15.0
+## chance (0-1) a skeleton drops a coin: far more often than other enemies
+@export_range(0.0, 1.0) var skeleton_coin_chance: float = 0.5
 
 # the ends of the walk, as x positions
 var _left: float
@@ -18,6 +20,7 @@ var _shape_x := {}
 
 func _ready() -> void:
 	super._ready()
+	coin_chance = skeleton_coin_chance
 	for shape: CollisionShape2D in find_children("*", "CollisionShape2D", true, false):
 		_shape_x[shape] = shape.position.x
 

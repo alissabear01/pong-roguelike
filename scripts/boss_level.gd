@@ -13,6 +13,8 @@ const WALL_ATLAS := Vector2i(0, 0)
 
 ## chest that turns up in the middle of the court; breaking it lets out a ball
 @export var chest_scene: PackedScene
+## coins the boss drops when it's beaten
+@export var boss_coins: int = 10
 ## the ball scene, for the extra balls that come out of chests
 @export var ball_scene: PackedScene
 ## seconds after the fight starts, or after the last chest broke, before a new
@@ -132,6 +134,7 @@ func _on_boss_health_changed(health: int, max_health: int) -> void:
 func _on_boss_defeated() -> void:
 	Sfx.play(&"boss_defeated")
 	Fx.shake(get_tree(), 6.0, 0.6)
+	Hud.drop_coins(boss.global_position, boss_coins)
 	LevelManager.level_cleared("Boss defeated")
 
 
@@ -165,7 +168,7 @@ func _on_chest_broken(pos: Vector2) -> void:
 	var reward := ChestRewards.roll()
 	_popup(reward.text, pos)
 	if reward.id != "extra_ball":
-		ChestRewards.apply(reward.id, get_tree())
+		ChestRewards.apply(reward.id, get_tree(), pos)
 	elif ball_scene:
 		var new_ball: Ball = ball_scene.instantiate()
 		add_child(new_ball)

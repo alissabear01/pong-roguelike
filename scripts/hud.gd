@@ -15,6 +15,10 @@ var _upgrades_label := Label.new()
 # lucky charm: a clover and how many free misses are left this level
 var _luck := HBoxContainer.new()
 var _luck_label := Label.new()
+# coins: a spinning coin and how many the run has, top right under the level
+var _coins := HBoxContainer.new()
+var _coins_label := Label.new()
+var _coin_icon := TextureRect.new()
 # last lives count shown, so a change can flash red (lost) or green (gained)
 var _shown_lives := -1
 
@@ -34,6 +38,8 @@ func _ready() -> void:
 	add_child(_upgrades_label)
 
 	_build_luck()
+	_build_coins()
+	RunState.coins_changed.connect(_on_coins_changed)
 	RunState.lives_changed.connect(_on_lives_changed)
 	RunState.saves_changed.connect(_on_saves_changed)
 	RunState.upgrades_changed.connect(_on_upgrades_changed)
@@ -41,6 +47,7 @@ func _ready() -> void:
 	#draw once now, since RunState already emitted before we were listening
 	_on_lives_changed(RunState.lives)
 	_on_saves_changed(RunState.saves_left)
+	_on_coins_changed(RunState.coins)
 	_on_upgrades_changed()
 	_on_level_changed(LevelManager.level_number, false)
 
@@ -120,3 +127,72 @@ func _on_saves_changed(saves_left: int) -> void:
 		_pop(_luck, Color(1.4, 1.6, 1.2))
 	else:
 		_luck.modulate = Color(1, 1, 1, 0.4)
+
+
+# ---- coins ----
+
+const COIN_SHEET := preload("res://assets/sprites/coin-Sheet.png")
+const COIN_FRAMES := 12
+## spin speed of the coins, frames per second
+@export var coin_spin_fps: float = 14.0
+## how far (px) dropped coins jump out before flying up to the counter
+@export var coin_pop_distance: float = 14.0
+## seconds a dropped coin takes to fly up to the counter
+@export var coin_fly_time: float = 0.45
+
+var _coin_clock := 0.0
+var _coin_frame := AtlasTexture.new()
+
+
+func _build_coins() -> void:
+	_coin_frame.atlas = COIN_SHEET
+	_coin_frame.region = Rect2(0, 0, 16, 16)
+	_coin_icon.texture = _coin_frame
+	_coin_icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	_coins.add_child(_coin_icon)
+	_coins_label.add_theme_font_size_override("font_size", 16)
+	_coins.add_child(_coins_label)
+	_coins.add_theme_constant_override("separation", 0)
+	_coins.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_coins.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_coins.alignment = BoxContainer.ALIGNMENT_END
+	_coins.offset_left = -80
+	_coins.offset_right = -4
+	_coins.offset_top = 20
+	add_child(_coins)
+
+
+func _process(delta: float) -> void:
+	_coin_clock += delta
+	_coin_frame.region.position.x = (int(_coin_clock * coin_spin_fps) % COIN_FRAMES) * 16.0
+
+
+func _on_coins_changed(coins: int) -> void:
+	_coins_label.text = "x%d" % coins
+
+
+## drops count coins where something died (a world position). they hop out,
+## then fly up to the counter, and each one counts as it lands
+func drop_coins(world_pos: Vector2, count: int) -> void:
+	var screen_pos := get_viewport().get_canvas_transform() * world_pos
+	for i in count:
+		var coin := Sprite2D.new()
+		coin.texture = COIN_SHEET
+		coin.hframes = COIN_FRAMES
+		coin.frame = randi() % COIN_FRAMES
+		coin.position = screen_pos
+		add_child(coin)
+		var hop := screen_pos + Vector2.from_angle(randf() * TAU) * coin_pop_distance * randf_range(0.6, 1.0)
+		var tween := coin.create_tween()
+		tween.tween_property(coin, "position", hop, 0.22) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tween.tween_interval(0.08 * i)
+		# aim at the icon as it is when the coin sets off
+		tween.tween_method(func(t: float) -> void:
+			coin.position = hop.lerp(_coin_icon.global_position + _coin_icon.size / 2, t)
+			coin.frame = int((_coin_clock + t) * coin_spin_fps) % COIN_FRAMES,
+			0.0, 1.0, coin_fly_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tween.tween_callback(func() -> void:
+			RunState.add_coins(1)
+			_pop(_coins, Color(1.6, 1.4, 0.8))
+			coin.queue_free())

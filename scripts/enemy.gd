@@ -6,6 +6,8 @@ signal died
 
 ## how many hits this enemy survives. set per-instance in the inspector
 @export var max_health: int = 1
+## chance (0-1) it drops a coin when it dies. kept low so coins feel like a find
+@export_range(0.0, 1.0) var coin_chance: float = 0.12
 
 var health: int
 
@@ -80,6 +82,8 @@ func die() -> void:
 	Sfx.play(&"enemy_defeated", 1.0, 0.05)
 	Fx.shake(get_tree(), 1.5, 0.12)
 	died.emit()
+	if randf() < coin_chance:
+		Hud.drop_coins(global_position, 1)
 	if death_effect:
 		var fx:= death_effect.instantiate()
 		# add to the level, not to self - about to self destruct......
