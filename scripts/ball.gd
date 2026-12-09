@@ -616,7 +616,7 @@ func _exit_tree() -> void:
 ## how bright the glow round the ball is (0 = none)
 @export var glow_strength: float = 0.22
 ## how wide the glow is, px across (the torches' are 48)
-@export var glow_size: float = 30.0
+@export var glow_size: float = 22.0
 
 static var _glow_tex: GradientTexture2D
 
