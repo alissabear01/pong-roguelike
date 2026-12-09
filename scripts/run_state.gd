@@ -32,7 +32,7 @@ const UPGRADES: Array[Dictionary] = [
 
 ## special balls, only offered after a boss fight. each changes how every ball behaves
 const SPECIAL_BALLS: Array[Dictionary] = [
-	{"id": "fire_ball", "name": "Fire ball", "desc": "Burns through\nenemies"},
+	{"id": "fire_ball", "name": "Fire ball", "desc": "Burns through\nand sets alight"},
 	{"id": "split_ball", "name": "Split ball", "desc": "Splits in two\non a kill"},
 	{"id": "homing_ball", "name": "Homing ball", "desc": "Curves toward\nenemies"},
 	{"id": "poison_ball", "name": "Poison ball", "desc": "Poisons enemies\nfor 2 more damage"},

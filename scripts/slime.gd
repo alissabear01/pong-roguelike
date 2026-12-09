@@ -88,3 +88,10 @@ func _exit_tree() -> void:
 	# the trail isn't ours, so take it with us when we die
 	if is_instance_valid(_trail):
 		_trail.queue_free()
+
+
+## slimes are made of the stuff, so poison ball does nothing to them. a small
+## puff shows the poison landed and didn't take
+func poison() -> void:
+	if health > 0 and is_inside_tree():
+		Fx.burst(get_parent(), global_position, POISON_COLOR.darkened(0.4), 5, 25.0, _sprite_half_size())

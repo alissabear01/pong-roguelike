@@ -60,6 +60,32 @@ static func burst(parent: Node, pos: Vector2, color: Color, amount: int = 10, sp
 	bits.finished.connect(bits.queue_free)
 
 
+## A steady trickle of specks drifting up off something, for as long as it
+## lives: embers off a burning enemy, bubbles off a poisoned one. spread is
+## the half size of the box they start in. stop it with emitting = false
+static func drift(parent: Node, color: Color, spread: Vector2, rate: int = 10) -> CPUParticles2D:
+	var specks := CPUParticles2D.new()
+	specks.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	specks.emission_rect_extents = spread
+	specks.amount = rate
+	specks.lifetime = 0.7
+	specks.direction = Vector2.UP
+	specks.spread = 25.0
+	specks.initial_velocity_min = 8.0
+	specks.initial_velocity_max = 18.0
+	specks.gravity = Vector2(0, -20)
+	specks.scale_amount_min = 1.0
+	specks.scale_amount_max = 2.0
+	var fade := Gradient.new()
+	fade.set_color(0, color.lightened(0.3))
+	fade.set_color(1, Color(color, 0.0))
+	specks.color_ramp = fade
+	specks.z_index = 5
+	parent.add_child(specks)
+	specks.emitting = true
+	return specks
+
+
 ## Alissa's sparkle sheets: 5 frames of 9x9 px
 const SPARKLE_GLINT := preload("res://assets/sprites/sparkle1-Sheet.png")
 const SPARKLE_BURST := preload("res://assets/sprites/sparkle2-Sheet.png")

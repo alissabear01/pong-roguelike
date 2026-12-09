@@ -505,12 +505,14 @@ func _apply_special_tint() -> void:
 	sprite.modulate = _tint
 
 
-# freeze ball and poison ball: put their effect on an enemy the ball just hit
+# freeze ball, poison ball and fire ball: put their effect on an enemy the ball just hit
 func _apply_status(enemy: Node) -> void:
 	if RunState.has_special("freeze_ball") and enemy.has_method("freeze"):
 		enemy.freeze()
 	if RunState.has_special("poison_ball") and enemy.has_method("poison"):
 		enemy.poison()
+	if RunState.has_special("fire_ball") and enemy.has_method("burn"):
+		enemy.burn()
 
 
 # fire ball: ignore this enemy for a moment so the ball carries on through it,

@@ -93,7 +93,7 @@ func die() -> void:
 	queue_free()
 
 
-# ---- special ball effects: freeze ball and poison ball ----
+# ---- special ball effects: freeze ball, poison ball and fire ball ----
 
 ## freeze ball: how long a frozen enemy stays frozen (s)
 const FREEZE_TIME := 3.0
@@ -101,6 +101,11 @@ const FREEZE_TIME := 3.0
 ## between them (s)
 const POISON_TICKS := 2
 const POISON_GAP := 1.2
+## fire ball: how many extra points of damage the burn does, and the gap between them (s)
+const BURN_TICKS := 1
+const BURN_GAP := 0.8
+const BURN_COLOR := Color(1.0, 0.55, 0.15)
+const BURNING_TINT := Color(1.4, 0.85, 0.6)
 const ICE_COLOR := Color(0.6, 0.9, 1.0)
 const POISON_COLOR := Color(0.55, 1.0, 0.45)
 const FROZEN_TINT := Color(0.65, 0.9, 1.4)
@@ -118,6 +123,10 @@ const ICICLE_GAP := 4.0
 var frozen := false
 
 var _poison_left := 0
+var _burn_left := 0
+# the embers and bubbles drifting off it while it burns or is poisoned
+var _embers: CPUParticles2D
+var _bubbles: CPUParticles2D
 var _icicles: Array[Sprite2D] = []
 # the bottom edges of each sprite frame, worked out once per frame and shared
 static var _edge_cache := {}
@@ -244,6 +253,31 @@ func _poison_tick() -> void:
 		get_tree().create_timer(POISON_GAP, false).timeout.connect(_poison_tick)
 
 
+## Sets the enemy on fire: it takes BURN_TICKS more points of damage, one every
+## BURN_GAP s, with embers drifting off it. Burning it again starts the count over
+func burn() -> void:
+	if health <= 0 or not is_inside_tree():
+		return
+	_save_rest_tint()
+	var fresh := _burn_left <= 0
+	_burn_left = BURN_TICKS
+	_update_tint()
+	if fresh:
+		get_tree().create_timer(BURN_GAP, false).timeout.connect(_burn_tick)
+
+
+func _burn_tick() -> void:
+	if health <= 0 or _burn_left <= 0:
+		return
+	_burn_left -= 1
+	Fx.burst(get_parent(), global_position, BURN_COLOR, 8, 40.0, _sprite_half_size())
+	if take_damage(1):
+		return
+	_update_tint()
+	if _burn_left > 0:
+		get_tree().create_timer(BURN_GAP, false).timeout.connect(_burn_tick)
+
+
 func _thaw_if(count: int) -> void:
 	if count == _freeze_count:
 		_thaw()
@@ -266,11 +300,27 @@ func _save_rest_tint() -> void:
 		_rest_tint_saved = true
 
 
-# icy blue while frozen, green while poisoned, its own colours otherwise
+# icy blue while frozen, orange while burning, green while poisoned, its own
+# colours otherwise. embers and bubbles drift off it while it burns or is poisoned
 func _update_tint() -> void:
+	_embers = _keep_drift(_embers, _burn_left > 0, BURN_COLOR)
+	_bubbles = _keep_drift(_bubbles, _poison_left > 0, POISON_COLOR)
 	if frozen:
 		sprite.self_modulate = FROZEN_TINT
+	elif _burn_left > 0:
+		sprite.self_modulate = BURNING_TINT
 	elif _poison_left > 0:
 		sprite.self_modulate = POISONED_TINT
 	else:
 		sprite.self_modulate = _rest_tint
+
+
+# starts or stops one of the drifting effects so it's on exactly when wanted
+func _keep_drift(specks: CPUParticles2D, wanted: bool, color: Color) -> CPUParticles2D:
+	if wanted and specks == null:
+		return Fx.drift(self, color, _sprite_half_size())
+	if not wanted and specks != null:
+		specks.emitting = false
+		get_tree().create_timer(1.0, false).timeout.connect(specks.queue_free)
+		return null
+	return specks
