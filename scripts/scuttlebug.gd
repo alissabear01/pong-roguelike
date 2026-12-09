@@ -58,9 +58,9 @@ func _turn() -> void:
 
 
 
-# the art faces right, so mirror it when heading left
+# the art faces left (eyes on the left), so mirror it when heading right
 func _face() -> void:
-	sprite.flip_h = _dir < 0.0
+	sprite.flip_h = _dir > 0.0
 
 ## purple shell bits when it dies
 func die() -> void:
