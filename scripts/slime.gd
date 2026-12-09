@@ -28,6 +28,7 @@ var _clock := 0.0
 
 func _ready() -> void:
 	super._ready()
+	hurt_sound = &"hit_slime"
 	for dir in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
 		var spot: Vector2 = home + dir * hop_distance
 		if _fits_at(spot):

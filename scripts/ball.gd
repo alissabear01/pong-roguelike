@@ -254,14 +254,14 @@ func _hit(collision: KinematicCollision2D) -> bool:
 		velocity = _bounce_off_paddle(collider)
 		# the player is steering it, so whatever it was doing isn't a loop
 		_reset_loop_check()
-		Sfx.play(&"ball_hit", 1.25, 0.03)
+		Sfx.play_tune(_spell)
 		_volley()
 		return false
 
 	# the boss's paddle aims its returns the same way ours does
 	if collider.has_method("bounce_direction"):
 		velocity = collider.bounce_direction(global_position, deg_to_rad(max_bounce_angle)) * speed
-		Sfx.play(&"ball_hit", 0.8, 0.03)
+		Sfx.play_tune(_spell, -2.0)
 		# lets the boss freeze, burn, poison or split off its paddle
 		if collider.has_method("on_ball_hit"):
 			collider.on_ball_hit(self)
@@ -288,9 +288,12 @@ func _hit(collision: KinematicCollision2D) -> bool:
 	velocity = velocity.bounce(collision.get_normal())
 	_record_bounce()
 	_special_wall(collider, collision)
-	# enemies make their own hurt sound, so only blip for plain bounces
-	if not collider.has_method("take_damage"):
-		Sfx.play(&"ball_hit", 1.0, 0.05)
+	# enemies make their own hurt sound, so only play a note for plain bounces.
+	# the skeleton's shield is wood, so it gets a thunk instead
+	if collider.name == "Shield":
+		Sfx.play(&"hit_shield", 1.0, 0.06)
+	elif not collider.has_method("take_damage"):
+		Sfx.play_tune(_spell, -5.0)
 	return false
 
 # The ball moves at a constant speed and reflects perfectly, so if it bounces
@@ -525,11 +528,16 @@ const HOMING_CONE := 75.0
 var _tint := Color.WHITE
 # colour of the trail, the same as the tint unless the sprite brings its own colours
 var _trail_tint := Color.WHITE
+## which spell note the ball plays as it bounces (see Sfx.play_tune)
+var _spell: StringName = &"spell_arcane"
 
 
 func _apply_special_tint() -> void:
 	for id: String in RunState.specials:
 		_tint = SPECIAL_TINTS.get(id, _tint)
+		# the last special picked is also the spell its bounces sound like
+		if SPECIAL_TINTS.has(id):
+			_spell = StringName("spell_" + id.trim_suffix("_ball"))
 	_trail_tint = _tint
 	# the last special picked that has its own sprite shows that sprite, untinted
 	var sprite: Sprite2D = $Sprite2D

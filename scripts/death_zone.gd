@@ -30,8 +30,9 @@ func _on_body_entered(body: Node2D) -> void:
 		body.respawn()
 		body.flash_upgrade()
 		return
-	# played lower: at its own pitch it was shrill and grating
-	Sfx.play(&"life_lost", 0.6)
+	# the spell collapsing (made by tools/make_music.gd). the old
+	# life_lost sound is still in Sfx, just not used for now
+	Sfx.play(&"spell_death")
 	Fx.shake(get_tree(), 5.0, 0.4)
 	var run_over := RunState.lose_life()
 	if run_over:

@@ -20,6 +20,7 @@ var _shape_x := {}
 
 func _ready() -> void:
 	super._ready()
+	hurt_sound = &"hit_bones"
 	coin_chance = skeleton_coin_chance
 	for shape: CollisionShape2D in find_children("*", "CollisionShape2D", true, false):
 		_shape_x[shape] = shape.position.x

@@ -24,6 +24,7 @@ var _clock := 0.0
 
 func _ready() -> void:
 	super._ready()
+	hurt_sound = &"hit_bug"
 	# Alissa's scuttlebug art
 	sprite.texture = SHEET
 	sprite.hframes = FRAMES

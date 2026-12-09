@@ -110,6 +110,7 @@ func start_run() -> void:
 	_changing = true
 
 	RunState.reset_run()
+	Sfx.restart_tune()
 	level_number = 1
 	_in_boss = false
 	level_changed.emit(level_number, false)

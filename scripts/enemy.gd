@@ -45,6 +45,10 @@ func _body_rect() -> Rect2:
 
 @onready var sprite:Sprite2D = $Sprite2D
 
+## the sound the ball makes hitting this enemy. each kind sets its own in
+## _ready (hit_bones, hit_slime...), see Sfx
+var hurt_sound: StringName = &"enemy_hurt"
+
 ## called by ball when it collides with this enemy. returns true if that hit
 ## killed it, so the ball flies on through instead of bouncing
 func take_damage(amount: int = 1) -> bool:
@@ -55,7 +59,7 @@ func take_damage(amount: int = 1) -> bool:
 	if health <= 0:
 		die()
 		return true
-	Sfx.play(&"enemy_hurt", 1.0, 0.05)
+	Sfx.play(hurt_sound, 1.0, 0.05)
 	if frozen:
 		# shatters the ice instead of a shake (a frozen enemy can't move to shake)
 		_thaw()
@@ -79,6 +83,8 @@ func shake() -> void:
 @export var death_effect: PackedScene
 
 func die() -> void:
+	# the hit itself, then the pop of it being defeated
+	Sfx.play(hurt_sound, 1.0, 0.05)
 	Sfx.play(&"enemy_defeated", 1.0, 0.05)
 	Fx.shake(get_tree(), 1.5, 0.12)
 	died.emit()

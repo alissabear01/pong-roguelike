@@ -14,3 +14,8 @@ boss_defeated.wav   General Sounds/Fanfares/sfx_sounds_fanfare1.wav
 Boss sounds (slime_squelch, slime_split, slime_bounce, summon_cast, minion_pop,
 ward_up, ward_break, vanish, appear) and the boss music (../boss_slime_loop.wav,
 ../boss_summoner_loop.wav) are made for this game by tools/make_boss_audio.gd.
+
+spell_*.wav         made for this game by tools/make_music.gd (the balls' melody
+                    notes, and spell_death.wav for losing a life)
+
+Music (assets/audio/music) is also made for this game by tools/make_music.gd.

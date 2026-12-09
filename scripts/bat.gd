@@ -22,6 +22,7 @@ var _clock := 0.0
 
 func _ready() -> void:
 	super._ready()
+	hurt_sound = &"hit_bat"
 	# Alissa's bat art, in place of the old purple placeholder
 	sprite.texture = SHEET
 	sprite.hframes = FRAMES
