@@ -30,6 +30,7 @@ func _ready() -> void:
 	sprite.vframes = 1
 	sprite.frame = 0
 	_dir = 1.0 if randf() < 0.5 else -1.0
+	_face()
 	_run_left = randf_range(run_length.x, run_length.y)
 
 
@@ -51,9 +52,15 @@ func _physics_process(delta: float) -> void:
 
 func _turn() -> void:
 	_dir = -_dir
+	_face()
 	_run_left = randf_range(run_length.x, run_length.y)
 	_pause_left = turn_pause
 
+
+
+# the art faces right, so mirror it when heading left
+func _face() -> void:
+	sprite.flip_h = _dir < 0.0
 
 ## purple shell bits when it dies
 func die() -> void:
