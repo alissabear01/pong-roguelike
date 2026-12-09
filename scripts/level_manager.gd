@@ -28,6 +28,11 @@ var _changing: bool = false
 # true while the boss fight is on, so beating it never leads straight into another
 var _in_boss: bool = false
 
+## which boss the boss room shows (index into its boss list), set by B. -1 =
+## the boss for the zone the level is in. the boss room writes back the one it
+## picked, so the next B moves on from there
+var boss_pick: int = -1
+
 
 ## B jumps straight to a boss fight from any normal level
 func _unhandled_input(event: InputEvent) -> void:
@@ -76,12 +81,21 @@ func level_cleared(banner: String = "Level clear") -> void:
 
 
 ## Leaves the current level for a boss fight (the B key). Only from a normal
-## level that's being played, not menus, fades, or a boss fight already on
+## level or a boss fight that's being played, not menus or fades. In a boss
+## fight it swaps to the next boss
 func go_to_boss() -> void:
 	var scene := get_tree().current_scene
-	if _changing or _in_boss or get_tree().paused \
-			or scene == null or scene.scene_file_path != LEVEL_SCENE:
+	if _changing or get_tree().paused or scene == null:
 		return
+	if scene.scene_file_path == BOSS_SCENE:
+		boss_pick += 1
+		_changing = true
+		get_tree().paused = true
+		await _swap_scene(BOSS_SCENE, "Boss level")
+		return
+	if _in_boss or scene.scene_file_path != LEVEL_SCENE:
+		return
+	boss_pick = -1
 	_changing = true
 	_in_boss = true
 	level_changed.emit(level_number, true)
@@ -144,6 +158,9 @@ func is_changing() -> bool:
 # fades out, swaps to any scene, fades back in and unfreezes the game.
 # with an intro, that banner shows over the new scene before play starts
 func _swap_scene(path: String, intro: String = "") -> void:
+	# anywhere but a boss fight, B's boss choice is forgotten
+	if path != BOSS_SCENE:
+		boss_pick = -1
 	await Transition.fade_out()
 
 	get_tree().change_scene_to_file(path)

@@ -255,12 +255,17 @@ func _hit(collision: KinematicCollision2D) -> bool:
 		# the player is steering it, so whatever it was doing isn't a loop
 		_reset_loop_check()
 		Sfx.play(&"ball_hit", 1.25, 0.03)
+		_volley()
 		return false
 
 	# the boss's paddle aims its returns the same way ours does
 	if collider.has_method("bounce_direction"):
 		velocity = collider.bounce_direction(global_position, deg_to_rad(max_bounce_angle)) * speed
 		Sfx.play(&"ball_hit", 0.8, 0.03)
+		# lets the boss freeze, burn, poison or split off its paddle
+		if collider.has_method("on_ball_hit"):
+			collider.on_ball_hit(self)
+		_volley()
 		return false
 
 	# take_damage returns true when that hit killed it (or broke a chest open).
@@ -409,6 +414,36 @@ func boost_speed(mult: float, duration: float) -> void:
 	_scale_speed(1.0 / mult)
 
 
+# ---- rallies (boss room) ----
+
+# how much faster than its normal speed the ball is from the current rally
+var _rally := 1.0
+
+
+# just bounced off a paddle (ours or a boss's): tell the level, which may
+# speed the rally up
+func _volley() -> void:
+	var level := get_tree().current_scene
+	if level and level.has_method("on_volley"):
+		level.on_volley(self)
+
+
+## speeds the ball up by step (0.05 = 5%) for this rally, never past cap
+## times its normal speed
+func rally_speed_up(step: float, cap: float) -> void:
+	var next := minf(_rally * (1.0 + step), cap)
+	if next > _rally:
+		_scale_speed(next / _rally)
+		_rally = next
+
+
+## back to normal speed: someone got a ball past
+func reset_rally() -> void:
+	if _rally != 1.0:
+		_scale_speed(1.0 / _rally)
+		_rally = 1.0
+
+
 # changes the speed, and whatever the ball is doing right now to match
 func _scale_speed(mult: float) -> void:
 	speed *= mult
@@ -525,6 +560,11 @@ func _pass_through(body: Node) -> void:
 		remove_collision_exception_with(body)
 
 
+## split ball, from outside (the boss's paddles): split once this physics step is done
+func split_off() -> void:
+	_split.call_deferred()
+
+
 # split ball: a kill sends a copy of this ball off at an angle
 func _split() -> void:
 	if get_tree().get_nodes_in_group("balls").size() >= MAX_SPLIT_BALLS:
@@ -551,9 +591,18 @@ func _home(delta: float) -> void:
 		if to_enemy.length() < best_dist:
 			best_dist = to_enemy.length()
 			best = enemy
-	if best == null:
-		return
-	var turn := velocity.angle_to(best.global_position - global_position)
+	var goal: Vector2
+	if best:
+		goal = best.global_position
+	else:
+		# no enemy ahead: a boss room points it at the gap in the boss's guard
+		var level := get_tree().current_scene
+		if level == null or not level.has_method("homing_point"):
+			return
+		goal = level.homing_point()
+		if absf(rad_to_deg(velocity.angle_to(goal - global_position))) > HOMING_CONE:
+			return
+	var turn := velocity.angle_to(goal - global_position)
 	var step := deg_to_rad(HOMING_TURN) * delta
 	velocity = velocity.rotated(clampf(turn, -step, step))
 

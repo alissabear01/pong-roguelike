@@ -1,0 +1,17 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/summoner_boss.gd" id="1_script"]
+[ext_resource type="PackedScene" uid="uid://b3yi6g6ckte20" path="res://scenes/entities/slime.tscn" id="2_slime"]
+[ext_resource type="PackedScene" uid="uid://c70m32q6x4qlj" path="res://scenes/entities/skeleton.tscn" id="3_skeleton"]
+[ext_resource type="PackedScene" path="res://scenes/entities/bat.tscn" id="4_bat"]
+[ext_resource type="AudioStream" path="res://assets/audio/boss_summoner_loop.wav" id="5_music"]
+
+[node name="SummonerBoss" type="Node2D"]
+script = ExtResource("1_script")
+display_name = "Moss summoner"
+max_health = 8
+court_size = Vector2i(22, 12)
+music = ExtResource("5_music")
+room_tint = Color(0.6, 1, 0.75, 1)
+minion_scenes = Array[PackedScene]([ExtResource("2_slime"), ExtResource("3_skeleton"), ExtResource("4_bat")])
+minion_weights = Array[float]([2.0, 1.0, 2.0])

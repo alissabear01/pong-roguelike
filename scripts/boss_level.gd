@@ -8,8 +8,15 @@ const TILE_SIZE := 16
 const WALL_SOURCE := 0
 const WALL_ATLAS := Vector2i(0, 0)
 
-## court interior in tiles. the screen fits 30x16 walls included
-@export var court_size := Vector2i(16, 12)
+## the bosses in order: the first zone's boss (level 5), then the second's
+## (level 10). the boss sets the court size
+@export var boss_scenes: Array[PackedScene] = []
+## longest any ball waits with its aim arrow out here (respawns, unsticks), s
+@export var max_aim_time: float = 2.0
+## each paddle hit (ours or the boss's) speeds the rally up this much (0.04 =
+## 4%), up to rally_max times normal speed. resets when a ball gets past
+@export var rally_step: float = 0.04
+@export var rally_max: float = 1.6
 
 ## chest that turns up in the middle of the court; breaking it lets out a ball
 @export var chest_scene: PackedScene
@@ -23,23 +30,19 @@ const WALL_ATLAS := Vector2i(0, 0)
 ## how far from dead centre (px) a chest can land
 @export var chest_spread := Vector2(56, 20)
 
-## health and speed (px per s) each boss after the first gets on top of the last
-@export var extra_boss_health: int = 2
-@export var extra_boss_speed: float = 15.0
-
 @onready var walls: TileMapLayer = $Walls
 @onready var ball: Ball = $Ball
 @onready var player: Player = $Player
-const BOSS_PADDLE := preload("res://assets/sprites/spritesheet_base2.png")
-## where the boss paddle sits in that sheet
-const BOSS_PADDLE_REGION := Rect2(3, 22, 42, 6)
-
-@onready var boss: Node2D = $Boss
 @onready var death_zone: Area2D = $DeathZone
 @onready var goal: Area2D = $BossGoal
 @onready var camera: Camera2D = $Camera2D
 @onready var bar_fill: ColorRect = $BossBar/Bar/Fill
+@onready var bar_title: Label = $BossBar/Title
+@onready var music: AudioStreamPlayer = $BackgroundMusic
 
+## the boss of this fight (a boss.gd), made from boss_scenes
+var boss: Node2D
+var court_size := Vector2i(16, 12)
 var _court: Rect2
 # where every ball respawns, above our paddle
 var _ball_start: Vector2
@@ -50,6 +53,8 @@ func _ready() -> void:
 	Hud.show()
 	RunState.start_level()
 	LevelTheme.apply(self)
+	boss = _pick_boss().instantiate()
+	court_size = boss.court_size
 	_court = _build_walls()
 	camera.position = _court.get_center()
 
@@ -59,19 +64,22 @@ func _ready() -> void:
 	var outs: Array[Vector2] = [Vector2.DOWN]
 	player.set_track(PackedVector2Array([
 		Vector2(_court.position.x, bottom_y), Vector2(_court.end.x, bottom_y)]), outs, 0)
-	_dress_boss()
-	boss.position = Vector2(_court.get_center().x, top_y)
-	boss.set_lane(_court.position.x, _court.end.x)
-	# every boss after the first has more health and moves faster
-	@warning_ignore("integer_division")
-	var boss_number := maxi(LevelManager.level_number / LevelManager.BOSS_EVERY, 1)
-	boss.max_health += extra_boss_health * (boss_number - 1)
-	boss.health = boss.max_health
-	boss.speed += extra_boss_speed * (boss_number - 1)
+	add_child(boss)
+	boss.setup(_court, top_y)
+	_dress_room()
+	if boss.music:
+		music.stream = boss.music
+		music.play()
+	bar_title.text = boss.display_name
 	boss.health_changed.connect(_on_boss_health_changed)
 	boss.defeated.connect(_on_boss_defeated)
 
 	_ball_start = player.position + Vector2.UP * (TILE_SIZE / 2.0 + 56)
+	# every ball here, now or later (chests, splits, twins), aims for 2s at most
+	ball.aim_time = minf(ball.aim_time, max_aim_time)
+	child_entered_tree.connect(_on_child_entered)
+	# a ball past either end ends the rally
+	death_zone.body_entered.connect(_end_rally)
 	# the ball sits on our paddle and gets aimed up the court, same as a normal level
 	ball.paddle = player
 	ball.set_start(_ball_start, Vector2.UP)
@@ -111,9 +119,11 @@ func _place_strip(area: Area2D, edge_y: float, side: float) -> void:
 func _on_goal(body: Node2D) -> void:
 	if not body is Ball:
 		return
-	Sfx.play(&"boss_hurt")
+	Sfx.play(boss.hurt_sound)
 	Fx.shake(get_tree(), 3.0, 0.3)
-	boss.take_goal()
+	# the ball's own damage, so Power ball hits the boss harder
+	boss.take_goal(body)
+	_end_rally(body)
 
 	# like losing a ball on our side, minus the life: extra balls just vanish,
 	# the last one comes back to our paddle
@@ -134,7 +144,8 @@ func _on_boss_health_changed(health: int, max_health: int) -> void:
 func _on_boss_defeated() -> void:
 	Sfx.play(&"boss_defeated")
 	Fx.shake(get_tree(), 6.0, 0.6)
-	Hud.drop_coins(boss.global_position, boss_coins)
+	# from where its paddles were guarding, at the top of the court
+	Hud.drop_coins(Vector2(_court.get_center().x, boss.lane_y + 12.0), boss_coins)
 	LevelManager.level_cleared("Boss defeated")
 
 
@@ -147,7 +158,8 @@ func _spawn_chest() -> void:
 			randf_range(-chest_spread.x, chest_spread.x),
 			randf_range(-chest_spread.y, chest_spread.y))
 		var clear := true
-		for b: Node2D in get_tree().get_nodes_in_group("balls"):
+		# clear of balls, and of the summoner's minions
+		for b: Node2D in get_tree().get_nodes_in_group("balls") + get_tree().get_nodes_in_group("enemies"):
 			if pos.distance_to(b.global_position) < 24.0:
 				clear = false
 				break
@@ -223,15 +235,51 @@ func _popup(text: String, at: Vector2) -> void:
 	tween.chain().tween_callback(label.queue_free)
 
 
-## Alissa's red boss paddle (spritesheet_base2.png) in place of the recoloured
-## player paddle, stretched to the boss's hitbox width
-func _dress_boss() -> void:
-	var sprite: Sprite2D = boss.get_node("Sprite2D")
-	sprite.texture = BOSS_PADDLE
-	sprite.region_enabled = true
-	sprite.region_rect = BOSS_PADDLE_REGION
-	sprite.self_modulate = Color.WHITE
-	# the art faces up like the player's paddle; the boss is at the top, so flip it to face down
-	sprite.flip_v = true
-	var hitbox: RectangleShape2D = boss.get_node("CollisionShape2D").shape
-	sprite.scale = Vector2(hitbox.size.x / BOSS_PADDLE_REGION.size.x, 1.0)
+## Each zone has its own boss: levels 1-5 the first in boss_scenes, 6-10 the
+## second. So the level 5 fight (or B in zone 1) is the slime, level 10 the
+## summoner. Pressing B again in a boss fight moves LevelManager.boss_pick on
+## to the next boss, round and round
+func _pick_boss() -> PackedScene:
+	var index: int
+	if LevelManager.boss_pick >= 0:
+		index = posmod(LevelManager.boss_pick, boss_scenes.size())
+	else:
+		@warning_ignore("integer_division")
+		index = clampi((LevelManager.level_number - 1) / LevelManager.BOSS_EVERY, 0, boss_scenes.size() - 1)
+	LevelManager.boss_pick = index
+	return boss_scenes[index]
+
+
+## Torch-lit shading like the normal levels, then the boss's own props, on a
+## layer just above the walls: under the balls, paddles and minions
+func _dress_room() -> void:
+	var props := Node2D.new()
+	props.name = "Props"
+	add_child(props)
+	move_child(props, walls.get_index() + 1)
+	ArenaProps.room_light(props, _court, boss.room_tint)
+	boss.decorate(props)
+
+
+func _on_child_entered(node: Node) -> void:
+	if node is Ball:
+		node.aim_time = minf(node.aim_time, max_aim_time)
+
+
+## a ball bounced off a paddle: the rally gets a bit faster
+func on_volley(b: Ball) -> void:
+	b.rally_speed_up(rally_step, rally_max)
+
+
+# a ball got past someone: every ball goes back to normal speed
+func _end_rally(body: Node2D) -> void:
+	if body is Ball:
+		body.reset_rally()
+	for b: Ball in get_tree().get_nodes_in_group("balls"):
+		b.reset_rally()
+
+
+## Homing ball asks the level where to curve to when there are no enemies to
+## chase: here, the widest gap in the boss's guard
+func homing_point() -> Vector2:
+	return boss.homing_point()

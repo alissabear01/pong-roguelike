@@ -5,7 +5,8 @@
 [ext_resource type="TileSet" uid="uid://dt48y5mhho7y1" path="res://assets/wall_tileset.tres" id="3_tiles"]
 [ext_resource type="PackedScene" uid="uid://b0exohm7j1qtb" path="res://scenes/entities/ball.tscn" id="4_ball"]
 [ext_resource type="PackedScene" uid="uid://cd0kq054s76xk" path="res://scenes/player.tscn" id="5_player"]
-[ext_resource type="PackedScene" path="res://scenes/entities/boss.tscn" id="6_boss"]
+[ext_resource type="PackedScene" path="res://scenes/entities/slime_boss.tscn" id="6_slime_boss"]
+[ext_resource type="PackedScene" path="res://scenes/entities/summoner_boss.tscn" id="7_summoner_boss"]
 [ext_resource type="AudioStream" path="res://assets/audio/background_loop.wav" id="8_music"]
 [ext_resource type="Script" path="res://scripts/background_music.gd" id="9_music_script"]
 [ext_resource type="PackedScene" uid="uid://bcbugajgx5tir" path="res://scenes/entities/death_zone.tscn" id="10_death"]
@@ -22,6 +23,7 @@ size = Vector2(4000, 200)
 script = ExtResource("1_boss_level")
 chest_scene = ExtResource("11_chest")
 ball_scene = ExtResource("4_ball")
+boss_scenes = Array[PackedScene]([ExtResource("6_slime_boss"), ExtResource("7_summoner_boss")])
 
 [node name="Background" type="CanvasLayer" parent="."]
 layer = -1
@@ -46,8 +48,6 @@ tile_set = ExtResource("3_tiles")
 
 [node name="Player" parent="." instance=ExtResource("5_player")]
 
-[node name="Boss" parent="." instance=ExtResource("6_boss")]
-
 [node name="DeathZone" parent="." instance=ExtResource("10_death")]
 
 [node name="BossGoal" type="Area2D" parent="."]
@@ -70,6 +70,7 @@ offset_left = -150.0
 offset_top = 3.0
 offset_right = -66.0
 offset_bottom = 21.0
+grow_horizontal = 0
 theme_override_colors/font_color = Color(1, 0.4, 0.4, 1)
 theme_override_font_sizes/font_size = 16
 text = "Boss level"

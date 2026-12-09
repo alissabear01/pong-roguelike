@@ -14,6 +14,16 @@ const SOUNDS := {
 	&"chest_open": preload("res://assets/audio/sfx/chest_open.wav"),
 	&"boss_hurt": preload("res://assets/audio/sfx/boss_hurt.wav"),
 	&"boss_defeated": preload("res://assets/audio/sfx/boss_defeated.wav"),
+	# the bosses' own sounds, made by tools/make_boss_audio.gd
+	&"slime_squelch": preload("res://assets/audio/sfx/slime_squelch.wav"),
+	&"slime_split": preload("res://assets/audio/sfx/slime_split.wav"),
+	&"slime_bounce": preload("res://assets/audio/sfx/slime_bounce.wav"),
+	&"summon_cast": preload("res://assets/audio/sfx/summon_cast.wav"),
+	&"minion_pop": preload("res://assets/audio/sfx/minion_pop.wav"),
+	&"ward_up": preload("res://assets/audio/sfx/ward_up.wav"),
+	&"ward_break": preload("res://assets/audio/sfx/ward_break.wav"),
+	&"vanish": preload("res://assets/audio/sfx/vanish.wav"),
+	&"appear": preload("res://assets/audio/sfx/appear.wav"),
 }
 
 ## volume tweaks per sound in dB, for any that come out too loud or quiet
@@ -21,6 +31,9 @@ const VOLUME := {
 	&"ball_hit": -8.0,
 	&"aim_beep": -6.0,
 	&"life_lost": -7.0,
+	&"slime_bounce": -8.0,
+	&"summon_cast": -6.0,
+	&"minion_pop": -6.0,
 }
 
 ## how many sounds can play at once. the oldest gets cut off past this
