@@ -13,6 +13,13 @@ const SIDES: Array[Vector2i] = [Vector2i.DOWN, Vector2i.UP, Vector2i.LEFT, Vecto
 
 # cells of spritesheet_base.png (4x4 grid, counted left to right, top to bottom)
 const SHEET := preload("res://assets/sprites/spritesheet_base.png")
+# Alissa's mossy platform in the second sheet, for walking enemies to stand on.
+# the walkable top is PLATFORM_TOP px down from the region's top, and runs
+# between PLATFORM_WALK px in from the region's left and right
+const SHEET_2 := preload("res://assets/sprites/spritesheet_base2.png")
+const PLATFORM_REGION := Rect2(0, 36, 48, 9)
+const PLATFORM_TOP := 2.0
+const PLATFORM_WALK := Vector2(1, 46)
 const MUSHROOM_FRAME := 9
 const ROOTS_FRAME := 10
 const TORCH_FRAMES: Array[int] = [12, 13]
@@ -55,6 +62,8 @@ void fragment() {
 ## shelled bug that scuttles side to side, from scuttlebug_from_level on
 @export var scuttlebug_scene: PackedScene = preload("res://scenes/entities/scuttlebug.tscn")
 @export var scuttlebug_from_level: int = 2
+## how dark the mossy platforms under walking enemies are drawn (1 = the art as is)
+@export var platform_shade: float = 0.6
 
 ## chest that turns up during the room; breaking it lets out another ball
 @export var chest_scene: PackedScene
@@ -434,9 +443,40 @@ func _spawn_enemies() -> void:
 		enemy.position = _cell_position(cell, zone, margin)
 		# keeps it inside the room and out of the paddle's clearance
 		enemy.move_bounds = zone
+		if _walks(enemy):
+			_add_platform(enemy, zone)
 		enemies.add_child(enemy)
 		count -= 1
 
+
+
+# skeletons and scuttlebugs walk, so they need ground under them
+func _walks(enemy: Node) -> bool:
+	var path: String = enemy.get_script().resource_path
+	return path.ends_with("skeleton.gd") or path.ends_with("scuttlebug.gd")
+
+
+## puts a mossy platform under a walking enemy so it isn't walking on air,
+## unless it's already standing on the floor. the platform is just art: balls
+## fly straight past it. the enemy's walk is kept to the platform's width
+func _add_platform(enemy: Node2D, zone: Rect2) -> void:
+	var sprite: Sprite2D = enemy.get_node("Sprite2D")
+	var feet := enemy.position.y + sprite.position.y + sprite.get_rect().end.y * sprite.scale.y
+	if walls.get_cell_source_id(walls.local_to_map(Vector2(enemy.position.x, feet + 4))) != -1:
+		return
+	var half := PLATFORM_REGION.size.x / 2
+	var centre_x := clampf(enemy.position.x, zone.position.x + half, zone.end.x - half)
+	var platform := Sprite2D.new()
+	platform.texture = SHEET_2
+	platform.region_enabled = true
+	platform.region_rect = PLATFORM_REGION
+	platform.modulate = Color(platform_shade, platform_shade, platform_shade)
+	platform.position = Vector2(centre_x, feet - PLATFORM_TOP + PLATFORM_REGION.size.y / 2).round()
+	add_child(platform)
+	move_child(platform, enemies.get_index())
+	var left := centre_x - half + PLATFORM_WALK.x
+	var walk := Rect2(left, zone.position.y, PLATFORM_WALK.y - PLATFORM_WALK.x, zone.size.y)
+	enemy.move_bounds = walk.intersection(zone)
 
 # centre of a spawn grid cell, in px
 func _cell_position(cell: Vector2i, zone: Rect2, margin: Vector2) -> Vector2:
