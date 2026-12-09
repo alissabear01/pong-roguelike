@@ -1,6 +1,7 @@
 extends AudioStreamPlayer
-## The level's music. Made by tools/make_music.gd: a calm loop for the
-## dungeon, an airier one for the mossy caves and a faster one for the boss,
+## The level's music. Made by tools/make_music.gd: an 8-bit loop for the
+## dungeon, a dreamier one for the mossy caves and a fallback for the boss
+## (each boss brings its own music, see boss_level.gd),
 ## all in A minor so the notes the ball plays (Sfx.play_tune) fit over them.
 ## The old track, background_loop.wav, is still in assets/audio but not used
 ## for now.

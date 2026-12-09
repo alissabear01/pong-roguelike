@@ -1,8 +1,8 @@
 extends SceneTree
 ## Writes the game's music and the balls' spell notes as WAV files:
-##   assets/audio/music/dungeon_loop.wav  calm loop for the normal levels
-##   assets/audio/music/boss_loop.wav     faster, darker loop for the boss
-##   assets/audio/music/moss_loop.wav     airy loop for the mossy caves
+##   assets/audio/music/dungeon_loop.wav  8-bit loop for the dungeon levels
+##   assets/audio/music/boss_loop.wav     fallback boss loop (the bosses bring their own)
+##   assets/audio/music/moss_loop.wav     dreamier 8-bit loop for the mossy caves
 ##   assets/audio/sfx/spell_*.wav        one spell note per ball, all A4.
 ##                                        Sfx.play_tune pitches them to play
 ##                                        the ball's melody
@@ -34,14 +34,14 @@ var _rng := RandomNumberGenerator.new()
 
 func _initialize() -> void:
 	_rng.seed = 7
-	_render_song(92.0, ["Am", "F", "C", "G", "Am", "F", "G", "Em"], false)
+	_render_chip_dungeon()
 	_save("res://assets/audio/music/dungeon_loop.wav", true)
 	_render_song(116.0, ["Am", "Am", "F", "G", "Am", "Am", "Dm", "Em"], true)
 	_save("res://assets/audio/music/boss_loop.wav", true)
-	_render_moss(84.0, ["Am", "D", "Am", "D", "F", "C", "G", "Am"])
+	_render_chip_moss()
 	_save("res://assets/audio/music/moss_loop.wav", true)
 	for kind: String in SPELLS:
-		_render_spell(kind)
+		_render_chip_spell(kind)
 		_save("res://assets/audio/sfx/spell_%s.wav" % kind.trim_suffix("_ball"), false)
 	_render_death()
 	_save("res://assets/audio/sfx/spell_death.wav", false)
@@ -79,8 +79,10 @@ func _render_song(bpm: float, bars: Array, boss: bool) -> void:
 				var n := root + (12 if i % 4 == 3 else 0)
 				_tone(t + i * beat * 0.5, beat * 0.4, _freq(n), 0.17, 0.0, 0.005, 0.06, 0.16, [1.0, 0.45, 0.2])
 		else:
-			_tone(t, beat * 1.5, _freq(root), 0.22, 0.0, 0.01, 0.15, 0.6, [1.0, 0.3, 0.1])
-			_tone(t + beat * 2.5, beat * 1.0, _freq(root), 0.16, 0.0, 0.01, 0.15, 0.45, [1.0, 0.3, 0.1])
+			# a round bass that keeps things moving: root, root, octave, root...
+			for i in 8:
+				var n := root + (12 if i % 4 == 2 else 0)
+				_tone(t + i * beat * 0.5, beat * 0.42, _freq(n), 0.15, 0.0, 0.006, 0.08, 0.22, [1.0, 0.3, 0.1])
 		# soft bell arpeggio over the chord, with an echo on the other side
 		var tones := [chord[0] + 12, chord[1] + 12, chord[2] + 12, chord[0] + 24]
 		var pattern := [0, 1, 2, 3, 2, 1, 2, 1] if not boss else [0, 2, 1, 3, 0, 2, 1, 2]
@@ -95,16 +97,19 @@ func _render_song(bpm: float, bars: Array, boss: bool) -> void:
 			_tone(at, 0.05, f, amp, pan, 0.004, 0.6, 0.28, [1.0, 0.15, 0.05])
 			_tone(at + beat * 0.75, 0.05, f, amp * 0.4, -pan, 0.004, 0.6, 0.28, [1.0, 0.1])
 		# percussion: a soft low thump and a quiet shaker
-		var kicks := [0, 2] if boss else [0]
-		for k: int in kicks:
-			_kick(t + k * beat, 0.3 if boss else 0.24)
-		if boss:
-			for k in [1, 3]:
-				_noise(t + k * beat, 0.09, 0.05, 0.0)
+		for k in [0, 2]:
+			_kick(t + k * beat, 0.3 if boss else 0.26)
+		for k in [1, 3]:
+			_noise(t + k * beat, 0.09, 0.05 if boss else 0.035, 0.0)
 		for i in 8:
-			if i % 2 == 1:
-				_noise(t + i * beat * 0.5, 0.025, 0.02 if boss else 0.014, 0.3)
-	_reverb(0.3 if not boss else 0.22)
+			_noise(t + i * beat * 0.5, 0.025, (0.02 if boss else 0.016) * (1.0 if i % 2 == 1 else 0.6), 0.3)
+	# the tune on top: a soft, round lead, so the level has something to hum
+	if not boss:
+		_melody(beat, [[69, 1], [72, 1], [76, 1.5], [74, 0.5], [72, 2], [69, 1], [72, 1],
+			[76, 1], [79, 1], [76, 1], [72, 1], [74, 3], [0, 1],
+			[69, 1], [72, 1], [76, 1.5], [79, 0.5], [77, 2], [76, 1], [72, 1],
+			[74, 1], [76, 1], [74, 1], [71, 1], [71, 2], [67, 2]], 0.075)
+	_reverb(0.22)
 	_normalize(0.85)
 
 
@@ -220,47 +225,10 @@ func _normalize(peak: float) -> void:
 		_r[i] *= g
 
 
-# ---- spell notes: one per ball, all pitched at A4 so Sfx.play_tune can play
-# the melody with any of them ----
+# ---- the balls' spell notes (see _render_chip_spell), all pitched at A4
+# so Sfx.play_tune can play the melody with any of them ----
 
 const SPELLS := ["arcane", "fire_ball", "freeze_ball", "poison_ball", "homing_ball", "split_ball"]
-
-
-func _render_spell(kind: String) -> void:
-	_len = int(1.4 * RATE)
-	_l = PackedFloat32Array()
-	_l.resize(_len)
-	_r = PackedFloat32Array()
-	_r.resize(_len)
-	var a4 := 440.0
-	match kind:
-		"arcane":
-			# the plain ball: a bell that slides up into the note, with a twin a
-			# hair sharp that makes it shimmer
-			_voice(a4, 0.5, 0.003, 0.4, [[1, 1.0], [2, 0.25], [3, 0.06]], -1.5, 0.04, 0.0, 0.0)
-			_voice(a4 * 1.004, 0.25, 0.01, 0.4, [[1, 1.0], [2, 0.15]], -1.5, 0.04, 0.0, 0.0)
-		"fire_ball":
-			# a soft note with a fizz of sizzle riding on it, pulsing in time
-			# with the note so it blends in rather than sitting on top
-			_voice(a4, 0.45, 0.003, 0.32, [[1, 1.0], [2, 0.2]], 0.0, 0.0, 0.0, 0.0)
-			_fizz(a4, 0.09, 0.2)
-		"freeze_ball":
-			# struck glass: the partials aren't quite in tune with each other,
-			# which gives it a cold ring
-			_voice(a4, 0.5, 0.002, 0.55, [[1, 1.0], [2.76, 0.22], [5.4, 0.08]], 0.0, 0.0, 0.0, 0.0)
-		"poison_ball":
-			# hollow and woody (only the odd harmonics, like a clarinet), with
-			# the faintest slow waver. stays right on the note
-			_voice(a4, 0.55, 0.004, 0.35, [[1, 1.0], [3, 0.3], [5, 0.1]], 0.0, 0.0, 4.5, 0.05)
-		"homing_ball":
-			# soft and floaty: slower start, gentle vibrato, a wide chorus
-			_voice(a4 * 0.997, 0.35, 0.02, 0.45, [[1, 1.0], [2, 0.3]], 0.0, 0.0, 5.5, 0.12)
-			_voice(a4 * 1.003, 0.35, 0.02, 0.45, [[1, 1.0], [2, 0.3]], 0.0, 0.0, 5.0, 0.12)
-		"split_ball":
-			# the note with a quiet fifth above it, a fuller, doubled sound
-			_voice(a4, 0.5, 0.003, 0.35, [[1, 1.0], [2, 0.2]], -1.0, 0.03, 0.0, 0.0)
-			_voice(a4 * 1.5, 0.16, 0.003, 0.3, [[1, 1.0]], -1.0, 0.03, 0.0, 0.0)
-	_normalize(0.8)
 
 
 # one voice of a spell note. partials = [[ratio, loudness], ...]. glide starts
@@ -311,84 +279,6 @@ func _save(path: String, stereo: bool) -> void:
 	wav.data = bytes
 	wav.save_to_wav(path)
 	print("wrote ", path, " ", snappedf(float(_len) / RATE, 0.01), " s")
-
-
-# hissy noise shaped by the note's own wave, so it fizzes at that pitch and
-# fades with it, like a sizzling spark
-func _fizz(freq: float, amp: float, tau: float) -> void:
-	var prev := 0.0
-	var phase := 0.0
-	for i in _len:
-		var t := float(i) / RATE
-		var w := _rng.randf_range(-1.0, 1.0)
-		var hiss := w - prev
-		prev = w
-		phase += TAU * freq / RATE
-		var shape := 0.5 + 0.5 * sin(phase)
-		var env := minf(t / 0.004, 1.0) * exp(-t / tau) * minf((_len - i) / 800.0, 1.0)
-		_l[i] += hiss * shape * env * amp
-		_r[i] += hiss * shape * env * amp
-
-
-# the mossy caves: slower and airier. no drums, a woody plucked arpeggio
-# instead of bells, a soft bass, and water dripping somewhere in the dark
-func _render_moss(bpm: float, bars: Array) -> void:
-	var beat := 60.0 / bpm
-	var bar := beat * 4.0
-	_len = int(bar * bars.size() * RATE)
-	_l = PackedFloat32Array()
-	_l.resize(_len)
-	_r = PackedFloat32Array()
-	_r.resize(_len)
-	for b in bars.size():
-		var t := b * bar
-		var chord: Array = CHORDS[bars[b]][0]
-		var root: int = CHORDS[bars[b]][1]
-		# breathy pad, slower to swell in than the dungeon's
-		for note: int in chord:
-			for side in [-1.0, 1.0]:
-				_tone(t, bar, _freq(note + side * 0.08), 0.04, side * 0.6, 1.0, 1.2, 0.0, [1.0, 0.1])
-		_tone(t, beat * 3.0, _freq(root), 0.18, 0.0, 0.03, 0.4, 0.9, [1.0, 0.2])
-		# woody plucks, like a marimba: short, round, an odd overtone
-		var tones := [chord[0] + 12, chord[1] + 12, chord[2] + 12, chord[1] + 24]
-		var pattern := [0, 2, 1, 3, 1, 2, 0, 2]
-		for i in 8:
-			if i == 7 and b % 2 == 1:
-				continue
-			var pan := -0.45 if i % 2 == 0 else 0.45
-			_tone(t + i * beat * 0.5, 0.03, _freq(tones[pattern[i]]), 0.05, pan, 0.002, 0.3, 0.14, [1.0, 0.0, 0.0, 0.12])
-		# a drip or two per bar at random spots: a short wet plop, no ringing tail
-		for d in _rng.randi_range(1, 2):
-			_drip(t + _rng.randf_range(0.0, bar), _rng.randf_range(900.0, 1700.0), _rng.randf_range(-0.7, 0.7))
-	_reverb(0.45)
-	_normalize(0.85)
-
-
-
-# a water drop, the way real ones sound: a tiny tap as it lands, then the
-# little air bubble it traps rings with a quick upward "plink" and is gone
-# in a couple of hundredths of a second
-func _drip(t0: float, freq: float, pan: float) -> void:
-	var start := int(t0 * RATE)
-	var phase := 0.0
-	var prev := 0.0
-	var gl := cos((pan + 1.0) * PI / 4.0) * 0.08
-	var gr := sin((pan + 1.0) * PI / 4.0) * 0.08
-	var ring := int(0.004 * RATE)  # the plink starts just after the tap
-	for i in int(0.07 * RATE):
-		var t := float(i) / RATE
-		var w := _rng.randf_range(-1.0, 1.0)
-		var tap := (w - prev) * 0.35 * exp(-t / 0.0015)
-		prev = w
-		var s := tap
-		if i >= ring:
-			var tb := float(i - ring) / RATE
-			phase += TAU * freq * (1.0 + tb / 0.012) / RATE
-			s += sin(phase) * minf(tb / 0.0005, 1.0) * exp(-tb / 0.012)
-		var j := (start + i) % _len
-		_l[j] += s * gl
-		_r[j] += s * gr
-
 
 
 # losing a life: the spell collapses. its note plunges two octaves with a
@@ -504,3 +394,236 @@ func _squish(len_s: float, amp: float) -> void:
 		var env := minf(t / 0.006, 1.0) * (1.0 - float(i) / n)
 		_l[i] += band * env * amp
 		_r[i] += band * env * amp
+
+
+# ---- chiptune: the same style as Marlon's boss music (tools/make_boss_audio.gd):
+# pulse-wave leads, a triangle bass and noise drums ----
+
+var _lfsr := 0x1234
+
+
+func _chip_start(seconds: float) -> void:
+	_len = int(seconds * RATE)
+	_l = PackedFloat32Array()
+	_l.resize(_len)
+	_r = PackedFloat32Array()
+	_r.resize(_len)
+
+
+# 15-bit noise like the old consoles
+func _chip_noise() -> float:
+	var bit := (_lfsr ^ (_lfsr >> 1)) & 1
+	_lfsr = (_lfsr >> 1) | (bit << 14)
+	return 1.0 if _lfsr & 1 else -1.0
+
+
+## one chip note, wrapping round the end of the buffer so loops are seamless.
+## wave "sq" (with duty), "tri" or "noise". decay > 0 fades it out like a
+## plucked note (seconds), else it holds. arp > 0 flips up an octave every
+## arp seconds, the old shimmery trick
+func _chip(start: float, length: float, freq: float, vol: float, wave := "sq",
+		duty := 0.5, attack := 0.004, release := 0.05, vib_hz := 0.0,
+		vib_depth := 0.0, pan := 0.0, decay := 0.0, arp := 0.0) -> void:
+	var a := int(start * RATE)
+	var n := int(length * RATE)
+	var phase := 0.0
+	var held := 0.0
+	var gl := cos((pan + 1.0) * PI / 4.0) * 1.41
+	var gr := sin((pan + 1.0) * PI / 4.0) * 1.41
+	for i in n:
+		var t := float(i) / RATE
+		var f := freq
+		if vib_hz > 0.0:
+			f *= 1.0 + vib_depth * sin(TAU * vib_hz * t) * minf(t / 0.08, 1.0)
+		if arp > 0.0 and int(t / arp) % 2 == 1:
+			f *= 2.0
+		phase += f / RATE
+		var env := 1.0
+		if t < attack:
+			env = t / attack
+		elif t > length - release:
+			env = maxf((length - t) / release, 0.0)
+		if decay > 0.0:
+			env *= exp(-t / decay)
+		var s: float
+		match wave:
+			"tri":
+				s = 2.0 * absf(2.0 * fposmod(phase, 1.0) - 1.0) - 1.0
+			"noise":
+				if fposmod(phase, 1.0) < f / RATE:
+					held = _chip_noise()
+				s = held
+			_:
+				s = 1.0 if fposmod(phase, 1.0) < duty else -1.0
+		var j := (a + i) % _len
+		_l[j] += s * vol * env * gl
+		_r[j] += s * vol * env * gr
+
+
+func _chip_drum(start: float, kind: String, vol := 1.0) -> void:
+	match kind:
+		"kick":
+			# a falling triangle thump
+			var a := int(start * RATE)
+			var phase := 0.0
+			for i in int(0.14 * RATE):
+				var t := float(i) / RATE
+				phase += lerpf(140.0, 40.0, t / 0.14) / RATE
+				var s := (2.0 * absf(2.0 * fposmod(phase, 1.0) - 1.0) - 1.0) * 0.5 * vol
+				s *= minf(t / 0.002, 1.0) * minf((0.14 - t) / 0.08, 1.0)
+				var j := (a + i) % _len
+				_l[j] += s
+				_r[j] += s
+		"snare": _chip(start, 0.12, 2400.0, 0.2 * vol, "noise", 0.5, 0.002, 0.09)
+		"hat": _chip(start, 0.035, 9000.0, 0.08 * vol, "noise", 0.5, 0.001, 0.025)
+
+
+## plays [midi, beats] pairs from start, staccato
+func _chip_line(start: float, beat: float, notes: Array, vol: float, wave: String,
+		duty: float, gate := 0.8, vib := 0.012, pan := 0.0) -> void:
+	var t := start
+	for pair: Array in notes:
+		var len: float = pair[1] * beat
+		if pair[0] > 0:
+			_chip(t, len * gate, _freq(pair[0]), vol, wave, duty, 0.004, 0.04, 6.0, vib, pan)
+		t += len
+
+
+## the dungeon, 8-bit: 116 bpm, 16 bars. a bouncing triangle bass, sparkly
+## triangle arpeggios in sixteenths, noise drums, and our own tune on a
+## hollow square lead with an echo. (the boss music uses thinner pulse leads
+## and pulse arpeggios, so the levels sound related but not the same)
+func _render_chip_dungeon() -> void:
+	var bpm := 116.0
+	var beat := 60.0 / bpm
+	_chip_start(16 * 4 * beat)
+	var chords := ["Am", "F", "C", "G", "Am", "F", "G", "Em",
+		"Am", "F", "C", "G", "Am", "F", "G", "Am"]
+	for bar in 16:
+		var chord: Array = CHORDS[chords[bar]][0]
+		var root: int = CHORDS[chords[bar]][1]
+		var t0 := bar * 4 * beat
+		for e in 8:
+			var n := root + (12 if e % 4 == 2 else 0)
+			_chip(t0 + e * 0.5 * beat, beat * 0.4, _freq(n - 12), 0.28, "tri", 0.5, 0.003, 0.05)
+		var tones := [chord[0] + 12, chord[1] + 12, chord[2] + 12, chord[0] + 24]
+		for s in 16:
+			var pan := -0.35 if s % 2 == 0 else 0.35
+			_chip(t0 + s * 0.25 * beat, beat * 0.2, _freq(tones[[0, 1, 2, 3, 2, 1, 2, 1][s % 8]]),
+					0.09, "tri", 0.5, 0.002, 0.04, 0.0, 0.0, pan)
+		for q in 4:
+			var t := t0 + q * beat
+			_chip_drum(t, "kick" if q % 2 == 0 else "snare", 0.65)
+			_chip_drum(t + beat * 0.5, "hat", 0.6)
+	var tune := [[69, 1], [72, 1], [76, 1.5], [74, 0.5], [72, 2], [69, 1], [72, 1],
+		[76, 1], [79, 1], [76, 1], [72, 1], [74, 3], [0, 1],
+		[69, 1], [72, 1], [76, 1.5], [79, 0.5], [77, 2], [76, 1], [72, 1],
+		[74, 1], [76, 1], [74, 1], [71, 1], [71, 2], [67, 2]]
+	var tune2 := tune.slice(0, tune.size() - 2) + [[71, 1], [72, 1], [69, 2]]
+	var t := 0.0
+	for phrase: Array in [tune, tune2]:
+		_chip_line(t, beat, phrase, 0.085, "sq", 0.5, 0.85, 0.01)
+		_chip_line(t + beat * 0.75, beat, phrase, 0.03, "sq", 0.5, 0.85, 0.01, 0.5)
+		t += 32 * beat
+	_normalize(0.85)
+
+
+## the mossy caves, 8-bit: dreamier, 100 bpm, 16 bars. a low drone, an
+## echoing arpeggio, a soft heartbeat, chip water drips, and a gentle
+## triangle tune in the second half
+func _render_chip_moss() -> void:
+	var bpm := 100.0
+	var beat := 60.0 / bpm
+	_chip_start(16 * 4 * beat)
+	var chords := ["Am", "D", "Am", "D", "F", "C", "G", "Am"]
+	var pattern := [0, 1, 2, 3, 2, 1, 2, 3]
+	for c in chords.size():
+		var chord: Array = CHORDS[chords[c]][0]
+		var root: int = CHORDS[chords[c]][1]
+		var notes := [chord[0], chord[1], chord[2], chord[0] + 12]
+		var t0 := c * 8 * beat
+		_chip(t0, 8 * beat, _freq(root - 12), 0.24, "tri", 0.5, 0.3, 0.4)
+		for e in 16:
+			var n: int = notes[pattern[e % 8]] + 12
+			var t := t0 + e * 0.5 * beat
+			var pan := -0.3 if e % 2 == 0 else 0.3
+			_chip(t, beat * 0.4, _freq(n), 0.07, "sq", 0.25, 0.004, 0.1, 0.0, 0.0, pan)
+			_chip(t + beat * 0.75, beat * 0.4, _freq(n), 0.028, "sq", 0.25, 0.004, 0.1, 0.0, 0.0, -pan)
+		for bar in 2:
+			var tb := t0 + bar * 4 * beat
+			_chip_drum(tb, "kick", 0.5)
+			_chip_drum(tb + 2 * beat, "kick", 0.4)
+			_chip_drum(tb + 3 * beat, "snare", 0.2)
+			for q in 4:
+				_chip_drum(tb + q * beat + beat * 0.5, "hat", 0.22)
+			# a drip: a tiny triangle blip that jumps up, somewhere in the bar
+			var td := tb + _rng.randf_range(0.0, 4.0) * beat
+			var fd := _rng.randf_range(900.0, 1400.0)
+			_chip(td, 0.03, fd, 0.07, "tri", 0.5, 0.001, 0.015, 0.0, 0.0, _rng.randf_range(-0.6, 0.6))
+			_chip(td + 0.025, 0.04, fd * 1.6, 0.05, "tri", 0.5, 0.001, 0.03, 0.0, 0.0, _rng.randf_range(-0.6, 0.6))
+	var tune := [[76, 2], [72, 2], [74, 4], [69, 2], [72, 2], [74, 2], [69, 2],
+		[72, 2], [77, 2], [76, 4], [74, 2], [71, 2], [69, 4]]
+	_chip_line(8 * 4 * beat, beat, tune, 0.09, "tri", 0.5, 0.95, 0.015)
+	_normalize(0.85)
+
+
+## the ball's spell notes, 8-bit, all A4, one per ball. kept gentle: mostly
+## triangle and half-duty square (the softest chip waves), then rounded off
+## with a low-pass so nothing is sharp on the ears
+func _render_chip_spell(kind: String) -> void:
+	_chip_start(0.6)
+	var a4 := 440.0
+	match kind:
+		"arcane":
+			# a soft "bling": a quick flick up an octave, then the note
+			_chip(0.0, 0.03, a4 * 2.0, 0.14, "tri", 0.5, 0.002, 0.01)
+			_chip(0.025, 0.5, a4, 0.35, "tri", 0.5, 0.003, 0.1, 6.0, 0.008, 0.0, 0.18)
+			_chip(0.025, 0.5, a4, 0.08, "sq", 0.5, 0.003, 0.1, 6.0, 0.008, 0.0, 0.14)
+		"fire_ball":
+			# warm square with a light fizz of noise on it
+			_chip(0.0, 0.5, a4, 0.3, "tri", 0.5, 0.002, 0.1, 0.0, 0.0, 0.0, 0.15)
+			_chip(0.0, 0.5, a4, 0.1, "sq", 0.5, 0.002, 0.1, 0.0, 0.0, 0.0, 0.12)
+			_chip(0.0, 0.22, 3500.0, 0.05, "noise", 0.5, 0.002, 0.1, 0.0, 0.0, 0.0, 0.07)
+		"freeze_ball":
+			# clear and icy: a clean triangle with a quiet ring an octave up that
+			# fades first, like tapping glass
+			_chip(0.0, 0.55, a4, 0.38, "tri", 0.5, 0.002, 0.12, 0.0, 0.0, 0.0, 0.22)
+			_chip(0.0, 0.4, a4 * 2.0, 0.13, "tri", 0.5, 0.002, 0.1, 0.0, 0.0, 0.0, 0.09)
+		"poison_ball":
+			# a hollow square with a slow woozy wobble
+			_chip(0.0, 0.5, a4, 0.3, "tri", 0.5, 0.004, 0.1, 5.0, 0.012, 0.0, 0.17)
+			_chip(0.0, 0.5, a4, 0.12, "sq", 0.5, 0.004, 0.1, 5.0, 0.012, 0.0, 0.17)
+		"homing_ball":
+			# two soft triangles a hair apart, floaty, with vibrato
+			_chip(0.0, 0.55, a4 * 0.997, 0.25, "tri", 0.5, 0.01, 0.12, 6.0, 0.01, 0.0, 0.2)
+			_chip(0.0, 0.55, a4 * 1.003, 0.25, "tri", 0.5, 0.01, 0.12, 5.0, 0.01, 0.0, 0.2)
+		"split_ball":
+			# the note and its fifth together
+			_chip(0.0, 0.5, a4, 0.3, "tri", 0.5, 0.002, 0.1, 0.0, 0.0, 0.0, 0.16)
+			_chip(0.0, 0.5, a4 * 1.5, 0.16, "tri", 0.5, 0.002, 0.1, 0.0, 0.0, 0.0, 0.14)
+			_chip(0.0, 0.5, a4, 0.06, "sq", 0.5, 0.002, 0.1, 0.0, 0.0, 0.0, 0.12)
+	_soften(3000.0)
+	_normalize(0.8)
+
+
+# a gentle low-pass over the whole buffer, to take the edge off chip waves
+func _soften(cutoff: float) -> void:
+	var k := 1.0 - exp(-TAU * cutoff / RATE)
+	var yl := 0.0
+	var yr := 0.0
+	for i in _len:
+		yl += (_l[i] - yl) * k
+		yr += (_r[i] - yr) * k
+		_l[i] = yl
+		_r[i] = yr
+
+
+## a tune of [midi, beats] pairs (0 = rest) on a soft, round lead, a bit
+## like a triangle wave but rounder, ringing a little as each note ends
+func _melody(beat: float, notes: Array, amp: float) -> void:
+	var t := 0.0
+	for pair: Array in notes:
+		var len: float = pair[1] * beat
+		if pair[0] > 0:
+			_tone(t, len * 0.85, _freq(pair[0]), amp, 0.0, 0.012, 0.25, len * 1.2, [1.0, 0.0, 0.11, 0.0, 0.04])
+		t += len
