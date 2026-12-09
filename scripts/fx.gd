@@ -114,3 +114,59 @@ static func sparkle_ring(parent: Node, pos: Vector2, count: int = 4, radius: flo
 		timer.timeout.connect(func() -> void:
 			if is_instance_valid(parent):
 				sparkle(parent, spot))
+
+
+## One sparkle somewhere round the edge of rect (global), for something being
+## pointed at: the upgrade you're hovering, the menu's Play button
+## inside is the chance (0-1) it lands on the face of the thing instead
+static func sparkle_rim(parent: Node, rect: Rect2, inside := 0.0) -> void:
+	var r := rect.grow(3.0)
+	# a random spot on the rim: pick a side, then a point along it
+	var t := randf()
+	var spot: Vector2
+	var side := randi() % 4
+	if randf() < inside:
+		# somewhere on the face, kept off the very edge
+		var face := rect.grow(-4.0)
+		spot = Vector2(randf_range(face.position.x, face.end.x), randf_range(face.position.y, face.end.y))
+		side = -1
+	match side:
+		0: spot = Vector2(lerpf(r.position.x, r.end.x, t), r.position.y)
+		1: spot = Vector2(lerpf(r.position.x, r.end.x, t), r.end.y)
+		2: spot = Vector2(r.position.x, lerpf(r.position.y, r.end.y, t))
+		3: spot = Vector2(r.end.x, lerpf(r.position.y, r.end.y, t))
+	var sheet := SPARKLE_GLINT if randf() < 0.6 else SPARKLE_BURST
+	var s := Sprite2D.new()
+	s.texture = sheet
+	s.hframes = SPARKLE_FRAMES
+	s.z_index = 6
+	parent.add_child(s)
+	s.global_position = spot + Vector2(randf_range(-2, 2), randf_range(-2, 2))
+	# plays through its frames while drifting out a little and fading
+	var out := (spot - r.get_center()).normalized() * randf_range(3.0, 7.0)
+	var life := randf_range(0.45, 0.7)
+	var tw := s.create_tween().set_parallel()
+	tw.tween_property(s, "frame", SPARKLE_FRAMES - 1, life).from(0)
+	tw.tween_property(s, "global_position", s.global_position + out, life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.tween_property(s, "modulate:a", 0.0, life * 0.6).set_delay(life * 0.4)
+	tw.chain().tween_callback(s.queue_free)
+
+
+## A burst of sparkles that pops out over and round a button all at once (staggered a
+## hair so it twinkles), each one fading as its sheet plays out. For the moment
+## you point at something: hovering an upgrade or the menu's Play button
+static func sparkle_pop(button: Control, count: int = 14) -> void:
+	# the sparkles go on the first ancestor that isn't laid out by a container
+	# (the canvas layer or the window), so they stay put while menus settle
+	# and draw over the buttons
+	var host: Node = button
+	while host is Control:
+		host = host.get_parent()
+	var tween := button.create_tween()
+	# a moment's wait, so a menu that's just opened has laid its buttons out
+	tween.tween_interval(0.05)
+	for i in count:
+		tween.tween_callback(func() -> void:
+			if button.is_inside_tree():
+				sparkle_rim(host, button.get_global_rect(), 0.55))
+		tween.tween_interval(0.02)

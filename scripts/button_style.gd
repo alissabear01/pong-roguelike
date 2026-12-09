@@ -71,3 +71,10 @@ static func box(tex: Texture2D, shade := Color.WHITE) -> StyleBoxTexture:
 	b.content_margin_bottom = 0
 	b.modulate_color = shade
 	return b
+
+
+## the button under the mouse becomes the picked one, so the hover look (and
+## anything waiting on focus, like the sparkles) follows the mouse instead of
+## staying on whichever button had the keyboard
+static func focus_on_hover(button: Button) -> void:
+	button.mouse_entered.connect(button.grab_focus)

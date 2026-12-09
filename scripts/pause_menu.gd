@@ -12,6 +12,8 @@ func _ready() -> void:
 	for b: Button in [resume_button, menu_button]:
 		b.custom_minimum_size = Vector2(128, 40)
 	ButtonStyle.make_quiet(menu_button)
+	ButtonStyle.focus_on_hover(resume_button)
+	ButtonStyle.focus_on_hover(menu_button)
 	hide()
 	resume_button.pressed.connect(_resume)
 	menu_button.pressed.connect(_on_menu_pressed)

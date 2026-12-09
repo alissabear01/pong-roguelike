@@ -27,7 +27,16 @@ func _ready() -> void:
 	_style_buttons()
 	_build_dungeon()
 	get_viewport().size_changed.connect(_build_dungeon)
+	# the button under the mouse is the picked one, and sparkles pop out round
+	# Play when it gets picked (mouse or keys)
+	for b: Button in [play_button, quit_button]:
+		ButtonStyle.focus_on_hover(b)
+	play_button.focus_entered.connect(Fx.sparkle_pop.bind(play_button))
 	# focus Play so Enter starts the game without touching the mouse
+	# (a couple of frames in, once the menu has laid itself out, so the
+	# sparkles pop round where Play really is)
+	await get_tree().process_frame
+	await get_tree().process_frame
 	play_button.grab_focus()
 
 

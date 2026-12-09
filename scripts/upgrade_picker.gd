@@ -20,6 +20,10 @@ func _ready() -> void:
 	for i in buttons.size():
 		# bind(i) tells the callback which button was pressed
 		buttons[i].pressed.connect(_on_choice_pressed.bind(i))
+		# the card under the mouse is the picked one, and sparkles pop out round
+		# a card when it gets picked (mouse or keys)
+		ButtonStyle.focus_on_hover(buttons[i])
+		buttons[i].focus_entered.connect(Fx.sparkle_pop.bind(buttons[i]))
 
 
 ## shows 3 random picks from pool (the normal upgrades unless told otherwise),
