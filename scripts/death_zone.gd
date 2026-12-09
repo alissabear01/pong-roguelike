@@ -30,7 +30,8 @@ func _on_body_entered(body: Node2D) -> void:
 		body.respawn()
 		body.flash_upgrade()
 		return
-	Sfx.play(&"life_lost")
+	# played lower: at its own pitch it was shrill and grating
+	Sfx.play(&"life_lost", 0.6)
 	Fx.shake(get_tree(), 5.0, 0.4)
 	var run_over := RunState.lose_life()
 	if run_over:

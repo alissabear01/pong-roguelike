@@ -20,6 +20,7 @@ const SOUNDS := {
 const VOLUME := {
 	&"ball_hit": -8.0,
 	&"aim_beep": -6.0,
+	&"life_lost": -7.0,
 }
 
 ## how many sounds can play at once. the oldest gets cut off past this
