@@ -48,6 +48,8 @@ func _initialize() -> void:
 	for kind: String in ["bones", "shield", "slime", "bug", "bat"]:
 		_render_hit(kind)
 		_save("res://assets/audio/sfx/hit_%s.wav" % kind, false)
+	_render_chest()
+	_save("res://assets/audio/sfx/chest_unlock.wav", false)
 	quit()
 
 
@@ -627,3 +629,25 @@ func _melody(beat: float, notes: Array, amp: float) -> void:
 		if pair[0] > 0:
 			_tone(t, len * 0.85, _freq(pair[0]), amp, 0.0, 0.012, 0.25, len * 1.2, [1.0, 0.0, 0.11, 0.0, 0.04])
 		t += len
+
+
+## a chest bursting open: the wooden lid clunks and a little 8-bit treasure
+## jingle runs up (A minor pentatonic, so it fits the music), ending on a
+## shimmer. kept soft like the ball notes
+func _render_chest() -> void:
+	_chip_start(1.0)
+	# the lid: a round wooden clunk, then a lighter clack as it lands open
+	_knock(0.0, [[170.0, 1.0, 0.06], [400.0, 0.5, 0.04], [720.0, 0.25, 0.025]], 0.35, 0.2)
+	_knock(0.07, [[260.0, 0.45, 0.035], [610.0, 0.25, 0.02]], 0.2, 0.25)
+	# the jingle: quick notes up, the last one held with a sparkle
+	var notes := [69, 72, 76, 81]
+	for i in notes.size():
+		var at := 0.09 + i * 0.065
+		var last := i == notes.size() - 1
+		var len := 0.45 if last else 0.09
+		_chip(at, len, _freq(notes[i]), 0.16, "tri", 0.5, 0.002, 0.06, 6.0 if last else 0.0, 0.008, 0.0, 0.22 if last else 0.0)
+		_chip(at, len, _freq(notes[i]), 0.05, "sq", 0.5, 0.002, 0.06, 0.0, 0.0, 0.0, 0.18 if last else 0.0)
+	# shimmer on top of the last note: a soft octave flicker
+	_chip(0.29, 0.4, _freq(88), 0.05, "tri", 0.5, 0.01, 0.1, 0.0, 0.0, 0.0, 0.15, 0.03)
+	_soften(4000.0)
+	_normalize(0.8)

@@ -12,6 +12,9 @@ const SOUNDS := {
 	&"life_lost": preload("res://assets/audio/sfx/life_lost.wav"),
 	&"aim_beep": preload("res://assets/audio/sfx/aim_beep.wav"),
 	&"chest_open": preload("res://assets/audio/sfx/chest_open.wav"),
+	# the chest bursting open: lid clunk and a little treasure jingle (made by
+	# tools/make_music.gd). chest_open is the old one, kept but not used for now
+	&"chest_unlock": preload("res://assets/audio/sfx/chest_unlock.wav"),
 	&"boss_hurt": preload("res://assets/audio/sfx/boss_hurt.wav"),
 	&"boss_defeated": preload("res://assets/audio/sfx/boss_defeated.wav"),
 	# the bosses' own sounds, made by tools/make_boss_audio.gd
@@ -60,6 +63,7 @@ const VOLUME := {
 	&"hit_slime": -5.0,
 	&"hit_bug": -6.0,
 	&"hit_bat": -8.0,
+	&"chest_unlock": -6.0,
 }
 
 ## how many sounds can play at once. the oldest gets cut off past this
