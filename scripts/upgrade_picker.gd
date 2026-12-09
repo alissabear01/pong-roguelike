@@ -37,6 +37,10 @@ func choose(pool: Array = RunState.UPGRADES, title: String = "Choose an upgrade"
 	show()
 	_animate_in()
 	# focus the first button so arrow keys + enter work without a mouse
+	# (a couple of frames in, once the cards are laid out, so the sparkles
+	# pop round where the card really is)
+	await get_tree().process_frame
+	await get_tree().process_frame
 	buttons[0].grab_focus()
 	var id: String = await picked
 	hide()
