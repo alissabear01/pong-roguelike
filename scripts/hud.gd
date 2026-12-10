@@ -65,8 +65,13 @@ func _on_upgrades_changed() -> void:
 		if id == "lucky_charm":
 			continue
 		var count: int = RunState.taken[id]
-		var upgrade_name: String = RunState.get_upgrade(id).get("name", id)
-		lines.append(upgrade_name if count == 1 else "%s x%d" % [upgrade_name, count])
+		var upgrade: Dictionary = RunState.get_upgrade(id)
+		var upgrade_name: String = upgrade.get("name", id)
+		# ball upgrades show their level (Deep freeze II), others how many (x2)
+		if upgrade in RunState.BALL_UPGRADES and count > 1:
+			lines.append("%s %s" % [upgrade_name, RunState.roman(count)])
+		else:
+			lines.append(upgrade_name if count == 1 else "%s x%d" % [upgrade_name, count])
 	_upgrades_label.text = "\n".join(lines)
 	if not lines.is_empty():
 		_pop(_upgrades_label, Color(1.6, 1.5, 1.2))
@@ -184,6 +189,9 @@ func drop_coins(world_pos: Vector2, count: int) -> void:
 		add_child(coin)
 		var hop := screen_pos + Vector2.from_angle(randf() * TAU) * coin_pop_distance * randf_range(0.6, 1.0)
 		var tween := coin.create_tween()
+		# keeps flying while the game pauses for a banner, so a boss's coins
+		# land in time to spend in the shop after it
+		tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 		tween.tween_property(coin, "position", hop, 0.22) \
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		tween.tween_interval(0.08 * i)

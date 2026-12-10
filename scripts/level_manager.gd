@@ -62,10 +62,13 @@ func level_cleared(banner: String = "Level clear") -> void:
 	# a boss earns a special ball instead
 	var id: String
 	if _in_boss:
-		id = await UpgradePicker.choose(RunState.SPECIAL_BALLS, "Choose a special ball")
+		id = await UpgradePicker.choose(RunState.special_choices(), "Choose a special ball")
 	else:
-		id = await UpgradePicker.choose()
+		id = await UpgradePicker.choose(RunState.picker_upgrades())
 	RunState.apply_upgrade(id)
+	# after a boss: the shop, with the coins the boss dropped to spend
+	if _in_boss:
+		await _visit_shop()
 
 	level_number += 1
 	# the level we're heading into is a boss one on 5, 10, 15...
@@ -73,7 +76,6 @@ func level_cleared(banner: String = "Level clear") -> void:
 	_in_boss = boss_next
 	level_changed.emit(level_number, boss_next)
 	if boss_next:
-		await _visit_shop()
 		await _swap_scene(BOSS_SCENE, "Final boss" if level_number >= WIN_LEVEL else "Boss level")
 	elif level_number > 1 and LevelTheme.zone_index(level_number) != LevelTheme.zone_index(level_number - 1):
 		# first level of a new zone: say where we are

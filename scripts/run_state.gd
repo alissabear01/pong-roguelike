@@ -15,35 +15,50 @@ signal coins_changed(coins: int)
 
 const STARTING_LIVES: int = 3
 
-## every upgrade the picker can offer (it shows 3 of these at random).
-## add a new one here + a match branch in apply_upgrade()
+## every general upgrade. the picker between levels offers 3 of these at random
+## (not the "shop" ones, which only the shop sells); the shop sells the ones
+## with a price. add a new one here + a match branch in apply_upgrade()
 const UPGRADES: Array[Dictionary] = [
 	{"id": "fast_ball", "name": "Fast ball", "desc": "Ball 20% faster"},
 	{"id": "slow_ball", "name": "Slow ball", "desc": "Ball 20% slower"},
-	{"id": "big_paddle", "name": "Big paddle", "desc": "Paddle 25% wider"},
+	{"id": "big_paddle", "name": "Big paddle", "desc": "Paddle 25% wider", "price": 5},
 	{"id": "big_ball", "name": "Big ball", "desc": "Ball 25% bigger"},
-	{"id": "power_ball", "name": "Power ball", "desc": "1 more damage"},
-	{"id": "quick_paddle", "name": "Quick paddle", "desc": "Paddle 25% faster"},
-	{"id": "twin_ball", "name": "Twin ball", "desc": "Extra ball\neach level"},
-	{"id": "lucky_charm", "name": "Lucky charm", "desc": "1 free miss\neach level"},
+	{"id": "power_ball", "name": "Power ball", "desc": "1 more damage", "price": 7, "shop": true},
+	{"id": "quick_paddle", "name": "Quick paddle", "desc": "Paddle 25% faster", "price": 4},
+	{"id": "twin_ball", "name": "Twin ball", "desc": "Extra ball\neach level", "price": 9, "shop": true},
+	{"id": "lucky_charm", "name": "Lucky charm", "desc": "1 free miss\neach level", "price": 6},
 	# instant ones happen once and don't show in the HUD list
-	{"id": "extra_life", "name": "Extra life", "desc": "1 more life", "instant": true},
+	{"id": "extra_life", "name": "Extra life", "desc": "1 more life", "instant": true, "price": 8, "shop": true},
+	{"id": "coin_magnet", "name": "Coin magnet", "desc": "Enemies drop\nmore coins", "price": 6, "shop": true, "max": 1},
 ]
 
-## special balls, only offered after a boss fight. each changes how every ball behaves
+## special balls. you hold one at a time: picking a new one (after a boss, or
+## in the shop) swaps it in, and the old one's upgrades go with it
 const SPECIAL_BALLS: Array[Dictionary] = [
-	{"id": "fire_ball", "name": "Fire ball", "desc": "Burns through\nand sets alight"},
-	{"id": "split_ball", "name": "Split ball", "desc": "Splits in two\non a kill"},
-	{"id": "homing_ball", "name": "Homing ball", "desc": "Curves toward\nenemies"},
-	{"id": "poison_ball", "name": "Poison ball", "desc": "Poisons enemies\nfor 2 more damage"},
-	{"id": "freeze_ball", "name": "Freeze ball", "desc": "Freezes enemies,\nfrozen take +1"},
+	{"id": "fire_ball", "name": "Fire ball", "desc": "Burns through 2\nand sets alight", "price": 12},
+	{"id": "split_ball", "name": "Split ball", "desc": "Splits in two\non a kill", "price": 10},
+	{"id": "homing_ball", "name": "Homing ball", "desc": "Curves toward\nenemies", "price": 10},
+	{"id": "poison_ball", "name": "Poison ball", "desc": "Poisons enemies\nfor 2 more damage", "price": 8},
+	{"id": "freeze_ball", "name": "Freeze ball", "desc": "Freezes enemies,\nfrozen take +1", "price": 8},
 ]
+
+## shop-only upgrades for the special ball you hold, 3 levels each. "for" is
+## the ball it upgrades; each level costs "price" + 3 more than the last
+const BALL_UPGRADES: Array[Dictionary] = [
+	{"id": "hotter_fire", "for": "fire_ball", "name": "Hotter fire", "desc": "Burns 1 more,\nhits 1 more", "price": 6},
+	{"id": "bigger_split", "for": "split_ball", "name": "Bigger split", "desc": "Splits into\n1 more ball", "price": 6},
+	{"id": "sharper_homing", "for": "homing_ball", "name": "Sharper homing", "desc": "Curves harder\nfrom farther", "price": 5},
+	{"id": "stronger_poison", "for": "poison_ball", "name": "Stronger poison", "desc": "Poison does\n1 more damage", "price": 5},
+	{"id": "deep_freeze", "for": "freeze_ball", "name": "Deep freeze", "desc": "Freeze lasts\n1 s longer", "price": 5},
+]
+## how many levels a ball upgrade (and a stacking general upgrade) goes up to
+const MAX_LEVEL := 3
 
 ## pairs of upgrades that cancel each other out, so the picker never offers both at once
 const CONFLICTS: Array[Array] = [["fast_ball", "slow_ball"]]
 
 var lives: int
-## extra-life purchases stay out of the upgrade HUD, but increase shop price
+## extra lives bought in the shop (each one makes the next cost more)
 var extra_life_purchases: int = 0
 
 ## 1.0 = normal. the ball and paddle multiply by these when a level loads
@@ -115,16 +130,33 @@ func lose_life() -> bool:
 	lives_changed.emit(lives)
 	return lives <= 0
 
-## the upgrade's entry in UPGRADES or SPECIAL_BALLS, or an empty dictionary for an unknown id
+## the upgrade's entry in UPGRADES, SPECIAL_BALLS or BALL_UPGRADES, or an empty dictionary for an unknown id
 func get_upgrade(id: String) -> Dictionary:
-	for upgrade in UPGRADES + SPECIAL_BALLS:
+	for upgrade in UPGRADES + SPECIAL_BALLS + BALL_UPGRADES:
 		if upgrade.id == id:
 			return upgrade
 	return {}
 
-## true if a special ball with this id has been picked this run
+## true if the special ball you hold is this one
 func has_special(id: String) -> bool:
 	return id in specials
+
+## how many times this upgrade has been taken (0 if never). ball upgrades use
+## it for their level, e.g. level_of("deep_freeze")
+func level_of(id: String) -> int:
+	return int(taken.get(id, 0))
+
+## a level as a roman numeral (1 -> I, 2 -> II...), for upgrade names
+static func roman(n: int) -> String:
+	return ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"][clampi(n, 0, 10)] if n <= 10 else str(n)
+
+## the upgrades the picker between levels can offer (the shop-only ones left out)
+func picker_upgrades() -> Array:
+	return UPGRADES.filter(func(u: Dictionary) -> bool: return not u.get("shop", false))
+
+## the special balls the boss reward can offer: any but the one you already hold
+func special_choices() -> Array:
+	return SPECIAL_BALLS.filter(func(u: Dictionary) -> bool: return not has_special(u.id))
 
 ## applies an upgrade by its id. upgrades stack, so taking big_paddle twice makes it even wider
 func apply_upgrade(id: String) -> void:
@@ -149,10 +181,17 @@ func apply_upgrade(id: String) -> void:
 			saves_left += 1
 			saves_changed.emit(saves_left)
 		"fire_ball", "split_ball", "homing_ball", "poison_ball", "freeze_ball":
-			specials.append(id)
+			# one special ball at a time: the old one and its upgrades go
+			for old: String in specials:
+				taken.erase(old)
+				for upgrade: Dictionary in BALL_UPGRADES:
+					if upgrade.for == old:
+						taken.erase(upgrade.id)
+			specials = [id]
+		"hotter_fire", "bigger_split", "sharper_homing", "stronger_poison", "deep_freeze", "coin_magnet":
+			pass # their level (see level_of) is all the ball, enemies and coins need
 		"extra_life":
 			lives += 1
-			extra_life_purchases += 1
 			lives_changed.emit(lives)
 			return
 		_:

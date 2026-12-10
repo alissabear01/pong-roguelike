@@ -208,7 +208,7 @@ func on_paddle_hit(paddle: BossPaddle, ball: Ball) -> void:
 		return
 	if RunState.has_special("freeze_ball"):
 		Fx.burst(get_parent(), paddle.global_position, ICE_COLOR, 10, 50.0, Vector2(paddle.half_width, 3))
-		paddle.freeze(freeze_time)
+		paddle.freeze(freeze_time + 0.5 * RunState.level_of("deep_freeze"))
 	# every return would split otherwise, so the boss lets fewer balls build up
 	if RunState.has_special("split_ball") and get_tree().get_nodes_in_group("balls").size() < max_split_balls:
 		ball.split_off()
@@ -236,12 +236,12 @@ func _burn_tick() -> void:
 	if health <= 0:
 		return
 	_tick_fx(BURN_COLOR)
-	take_damage(burn_damage)
+	take_damage(burn_damage + RunState.level_of("hotter_fire"))
 
 
 func _poison() -> void:
 	_status_fx(POISON_COLOR)
-	get_tree().create_timer(poison_gap, false).timeout.connect(_poison_tick.bind(poison_ticks))
+	get_tree().create_timer(poison_gap, false).timeout.connect(_poison_tick.bind(poison_ticks + RunState.level_of("stronger_poison")))
 
 
 func _poison_tick(left: int) -> void:

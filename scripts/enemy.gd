@@ -8,6 +8,8 @@ signal died
 @export var max_health: int = 1
 ## chance (0-1) it drops a coin when it dies. kept low so coins feel like a find
 @export_range(0.0, 1.0) var coin_chance: float = 0.12
+## the chance instead once the run has Coin magnet (from the shop)
+@export_range(0.0, 1.0) var magnet_coin_chance: float = 0.2
 
 var health: int
 
@@ -82,13 +84,17 @@ func shake() -> void:
 
 @export var death_effect: PackedScene
 
+# how likely a coin drop is: higher with Coin magnet
+func _coin_chance() -> float:
+	return magnet_coin_chance if RunState.level_of("coin_magnet") > 0 else coin_chance
+
 func die() -> void:
 	# the hit itself, then the pop of it being defeated
 	Sfx.play(hurt_sound, 1.0, 0.05)
 	Sfx.play(&"enemy_defeated", 1.0, 0.05)
 	Fx.shake(get_tree(), 1.5, 0.12)
 	died.emit()
-	if randf() < coin_chance:
+	if randf() < _coin_chance():
 		Hud.drop_coins(global_position, 1)
 	if death_effect:
 		var fx:= death_effect.instantiate()
@@ -101,8 +107,8 @@ func die() -> void:
 
 # ---- special ball effects: freeze ball, poison ball and fire ball ----
 
-## freeze ball: how long a frozen enemy stays frozen (s)
-const FREEZE_TIME := 3.0
+## freeze ball: how long a frozen enemy stays frozen (s), plus 1 s per Deep freeze level
+const FREEZE_TIME := 2.0
 ## poison ball: how many extra points of damage the poison does, and the gap
 ## between them (s)
 const POISON_TICKS := 2
@@ -150,7 +156,7 @@ func freeze() -> void:
 		return
 	_save_rest_tint()
 	_freeze_count += 1
-	get_tree().create_timer(FREEZE_TIME, false).timeout.connect(_thaw_if.bind(_freeze_count))
+	get_tree().create_timer(FREEZE_TIME + RunState.level_of("deep_freeze"), false).timeout.connect(_thaw_if.bind(_freeze_count))
 	if frozen:
 		return
 	frozen = true
@@ -241,7 +247,7 @@ func poison() -> void:
 		return
 	_save_rest_tint()
 	var fresh := _poison_left <= 0
-	_poison_left = POISON_TICKS
+	_poison_left = POISON_TICKS + RunState.level_of("stronger_poison")
 	_update_tint()
 	if fresh:
 		get_tree().create_timer(POISON_GAP, false).timeout.connect(_poison_tick)
@@ -266,7 +272,7 @@ func burn() -> void:
 		return
 	_save_rest_tint()
 	var fresh := _burn_left <= 0
-	_burn_left = BURN_TICKS
+	_burn_left = BURN_TICKS + RunState.level_of("hotter_fire")
 	_update_tint()
 	if fresh:
 		get_tree().create_timer(BURN_GAP, false).timeout.connect(_burn_tick)

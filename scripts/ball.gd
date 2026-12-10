@@ -256,6 +256,8 @@ func _hit(collision: KinematicCollision2D) -> bool:
 		_reset_loop_check()
 		Sfx.play_tune(_spell)
 		_volley()
+		# a fresh shot: fire ball can burn through again
+		_fire_pierces = 0
 		return false
 
 	# the boss's paddle aims its returns the same way ours does
@@ -279,8 +281,10 @@ func _hit(collision: KinematicCollision2D) -> bool:
 			return true
 		if was_enemy:
 			_apply_status(collider)
-		# fire ball burns straight through enemies that survive the hit too
-		if RunState.has_special("fire_ball"):
+		# fire ball burns straight through enemies that survive the hit too,
+		# FIRE_PIERCES of them per shot (1 more per Hotter fire level)
+		if RunState.has_special("fire_ball") and was_enemy and _fire_pierces < FIRE_PIERCES + RunState.level_of("hotter_fire"):
+			_fire_pierces += 1
 			_pass_through(collider)
 			return true
 
@@ -517,12 +521,21 @@ const SPECIAL_ART := {
 	"poison_ball": [preload("res://assets/sprites/spritesheet_base2.png"), 1],
 	"freeze_ball": [preload("res://assets/sprites/spritesheet_base2.png"), 2],
 }
-## most balls split ball can make, so the screen doesn't flood
+## most balls split ball can make, so the screen doesn't flood (1 more per
+## Bigger split level, since each split makes more)
 const MAX_SPLIT_BALLS := 5
 ## homing: how fast it turns toward an enemy (degrees per s), and how far off
-## its path (degrees) an enemy can be and still pull it
+## its path (degrees) an enemy can be and still pull it. each Sharper homing
+## level adds the _STEP amounts
 const HOMING_TURN := 70.0
 const HOMING_CONE := 75.0
+const HOMING_TURN_STEP := 35.0
+const HOMING_CONE_STEP := 15.0
+## fire ball: how many enemies that survive the hit it burns through per shot
+## (between paddle hits) before it bounces off one
+const FIRE_PIERCES := 2
+
+var _fire_pierces := 0
 
 # what colour the sprite rests at, so flashes fade back to it
 var _tint := Color.WHITE
@@ -575,26 +588,35 @@ func split_off() -> void:
 
 # split ball: a kill sends a copy of this ball off at an angle
 func _split() -> void:
-	if get_tree().get_nodes_in_group("balls").size() >= MAX_SPLIT_BALLS:
-		return
-	var copy: Ball = load(scene_file_path).instantiate()
-	get_parent().add_child(copy)
-	# paddle set after it's in the tree, so its own first launch can't grab it
-	copy.paddle = paddle
-	copy.set_respawn(_start_position, launch_direction)
-	copy.release(global_position)
-	copy.velocity = velocity.rotated(deg_to_rad(35.0 if randf() < 0.5 else -35.0))
+	var level := RunState.level_of("bigger_split")
+	# 1 copy, and 1 more per Bigger split level, fanned out either side
+	var copies := 1 + level
+	var angles := [35.0, -35.0, 60.0, -60.0]
+	var side := 1.0 if randf() < 0.5 else -1.0
+	for i in copies:
+		if get_tree().get_nodes_in_group("balls").size() >= MAX_SPLIT_BALLS + level:
+			return
+		var copy: Ball = load(scene_file_path).instantiate()
+		get_parent().add_child(copy)
+		# paddle set after it's in the tree, so its own first launch can't grab it
+		copy.paddle = paddle
+		copy.set_respawn(_start_position, launch_direction)
+		copy.release(global_position)
+		copy.velocity = velocity.rotated(deg_to_rad(side * angles[i % angles.size()]))
+		copy.flash_upgrade()
 	velocity = velocity.rotated(deg_to_rad(-15.0))
-	copy.flash_upgrade()
 
 
 # homing ball: bends the path a little toward the nearest enemy ahead of it
 func _home(delta: float) -> void:
+	# Sharper homing: turns harder and pulls from a wider angle each level
+	var sharp := RunState.level_of("sharper_homing")
+	var cone := HOMING_CONE + HOMING_CONE_STEP * sharp
 	var best: Node2D = null
 	var best_dist := INF
 	for enemy: Node2D in get_tree().get_nodes_in_group("enemies"):
 		var to_enemy := enemy.global_position - global_position
-		if absf(rad_to_deg(velocity.angle_to(to_enemy))) > HOMING_CONE:
+		if absf(rad_to_deg(velocity.angle_to(to_enemy))) > cone:
 			continue
 		if to_enemy.length() < best_dist:
 			best_dist = to_enemy.length()
@@ -608,10 +630,10 @@ func _home(delta: float) -> void:
 		if level == null or not level.has_method("homing_point"):
 			return
 		goal = level.homing_point()
-		if absf(rad_to_deg(velocity.angle_to(goal - global_position))) > HOMING_CONE:
+		if absf(rad_to_deg(velocity.angle_to(goal - global_position))) > cone:
 			return
 	var turn := velocity.angle_to(goal - global_position)
-	var step := deg_to_rad(HOMING_TURN) * delta
+	var step := deg_to_rad(HOMING_TURN + HOMING_TURN_STEP * sharp) * delta
 	velocity = velocity.rotated(clampf(turn, -step, step))
 
 
