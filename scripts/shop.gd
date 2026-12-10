@@ -64,6 +64,9 @@ var coin_label := Label.new()
 var status_label := Label.new()
 var reroll_button := Button.new()
 var leave_button := Button.new()
+var _reroll_label := Label.new()
+var _reroll_coin: TextureRect
+var _reroll_price := Label.new()
 
 var _offers: Array[Dictionary] = []
 var _cards: Array[Button] = []
@@ -183,6 +186,23 @@ func _build() -> void:
 		b.focus_entered.connect(_clear_swap_note)
 		ButtonStyle.focus_on_hover(b)
 	ButtonStyle.make_quiet(reroll_button)
+	# "Reroll", then a coin, then the cost, like the prices on the shelf
+	var reroll_inside := HBoxContainer.new()
+	reroll_inside.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	reroll_inside.set_anchors_preset(Control.PRESET_FULL_RECT)
+	reroll_inside.offset_top = ButtonStyle.TEXT_NUDGE_Y / 2.0
+	reroll_inside.alignment = BoxContainer.ALIGNMENT_CENTER
+	reroll_inside.add_theme_constant_override("separation", 4)
+	reroll_button.add_child(reroll_inside)
+	for label: Label in [_reroll_label, _reroll_price]:
+		_style_heading(label, 18)
+		label.add_theme_color_override("font_color", ButtonStyle.TEXT)
+		label.add_theme_color_override("font_outline_color", ButtonStyle.QUIET_OUTLINE)
+		label.add_theme_constant_override("outline_size", 6)
+	reroll_inside.add_child(_reroll_label)
+	_reroll_coin = _coin_icon()
+	reroll_inside.add_child(_reroll_coin)
+	reroll_inside.add_child(_reroll_price)
 	leave_button.text = "Onward!"
 
 
@@ -518,8 +538,13 @@ func _refresh() -> void:
 		card.disabled = not affordable
 		card.modulate = Color.WHITE
 	var cost := _reroll_cost()
-	reroll_button.text = "Reroll free" if cost == 0 else "Reroll %d" % cost
+	_reroll_label.text = "Reroll free" if cost == 0 else "Reroll"
+	_reroll_coin.visible = cost > 0
+	_reroll_price.visible = cost > 0
+	_reroll_price.text = str(cost)
 	reroll_button.disabled = _eligible_count() <= 1 or (cost > 0 and RunState.coins < cost)
+	# the words inside dim with the button when it can't be used
+	reroll_button.get_child(0).modulate = Color(0.65, 0.65, 0.65) if reroll_button.disabled else Color.WHITE
 	if _eligible_count() == 0:
 		status_label.text = "That's everything for now"
 	elif status_label.text.is_empty():
