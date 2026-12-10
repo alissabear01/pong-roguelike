@@ -15,6 +15,7 @@ const BOSS_EVERY := 5
 const WIN_LEVEL := 10
 
 const MAIN_MENU: String = "res://scenes/ui/main_menu.tscn"
+const SHOP_SCENE: PackedScene = preload("res://scenes/ui/shop.tscn")
 
 ## fires whenever the level number changes or a boss fight starts, so the HUD can redraw
 signal level_changed(level: int, is_boss: bool)
@@ -72,6 +73,7 @@ func level_cleared(banner: String = "Level clear") -> void:
 	_in_boss = boss_next
 	level_changed.emit(level_number, boss_next)
 	if boss_next:
+		await _visit_shop()
 		await _swap_scene(BOSS_SCENE, "Final boss" if level_number >= WIN_LEVEL else "Boss level")
 	elif level_number > 1 and LevelTheme.zone_index(level_number) != LevelTheme.zone_index(level_number - 1):
 		# first level of a new zone: say where we are
@@ -174,3 +176,10 @@ func _swap_scene(path: String, intro: String = "") -> void:
 		await Transition.hide_banner()
 	get_tree().paused = false
 	_changing = false
+
+
+func _visit_shop() -> void:
+	var shop: CanvasLayer = SHOP_SCENE.instantiate()
+	get_tree().root.add_child(shop)
+	await Signal(shop, &"closed")
+	shop.queue_free()

@@ -43,6 +43,8 @@ const SPECIAL_BALLS: Array[Dictionary] = [
 const CONFLICTS: Array[Array] = [["fast_ball", "slow_ball"]]
 
 var lives: int
+## extra-life purchases stay out of the upgrade HUD, but increase shop price
+var extra_life_purchases: int = 0
 
 ## 1.0 = normal. the ball and paddle multiply by these when a level loads
 var ball_speed_mult: float
@@ -88,6 +90,7 @@ func reset_run() -> void:
 	taken = {}
 	enemies_defeated = 0
 	coins = 0
+	extra_life_purchases = 0
 	lives_changed.emit(lives)
 	saves_changed.emit(saves_left)
 	upgrades_changed.emit()
@@ -149,6 +152,7 @@ func apply_upgrade(id: String) -> void:
 			specials.append(id)
 		"extra_life":
 			lives += 1
+			extra_life_purchases += 1
 			lives_changed.emit(lives)
 			return
 		_:
@@ -168,7 +172,7 @@ func add_coins(amount: int) -> void:
 ## for the shop: takes amount coins if the run has that many. false means
 ## not enough, and nothing is taken
 func spend_coins(amount: int) -> bool:
-	if amount > coins:
+	if amount <= 0 or amount > coins:
 		return false
 	coins -= amount
 	coins_changed.emit(coins)
